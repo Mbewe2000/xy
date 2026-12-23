@@ -1,0 +1,10 @@
+Django==5.2.19
+djangorestframework==3.18.3
+django-allauth[headless,mfa]==65.23.3
+psycopg2-binary==2.9.12
+argon2-cffi>=25.1,<26
+drf-spectacular==0.30.0
+python-dotenv>=1,<2
+tzdata
+redis>=5,<8
+waitress>=3,<4
