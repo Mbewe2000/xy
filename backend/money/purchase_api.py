@@ -45,7 +45,6 @@ class ItemSerializer(ModelSerializer):
 class RecordPurchase(InputSerializer):
     entry = OwnedPK(queryset=Entry.objects.all(), required=False)
     account = OwnedPK(queryset=Account.objects.all(), required=False)
-    category = OwnedPK(queryset=Category.objects.all(), required=False)
     date = serializers.DateField(required=False)
     amount = money_input(required=False)
 
@@ -105,13 +104,16 @@ class PurchaseItemView(FinancialView):
                     raise serializers.ValidationError("A transaction is already linked to this item.")
                 entry = data.get("entry")
                 generated = entry is None
+                category, _ = Category.objects.get_or_create(owner=request.user, name="Saving projects", parent=None)
                 if generated:
                     entry = services.create_entry(
                         request.user, data["account"], data.get("date") or today_for(request.user),
-                        -data.get("amount", item.price), EntryKind.EXPENSE, payee=item.name, category=data.get("category"),
+                        -data.get("amount", item.price), EntryKind.EXPENSE, payee=item.name, category=category,
                     )
                 else:
                     services.available_link(entry, EntryKind.EXPENSE, -1)
+                    entry.category = category
+                    entry.save(update_fields=["category"])
                 item.entry = entry
                 item.generated_entry = generated
                 item.save(update_fields=["entry", "generated_entry"])

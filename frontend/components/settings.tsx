@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowDownToLine, Code2, FileUp, Shield, UserRound } from "lucide-react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { ArrowDownToLine, ChevronLeft, Code2, FileUp, LogOut, Shield, UserRound } from "lucide-react";
 import { useState } from "react";
 import { API, AUTH, ApiError, download, type Page, read, url, useApi, useRefresh, write } from "@/lib/api";
+import { AppLink, usePlaceParam } from "@/lib/navigation";
 import { cash, human, niceDay } from "@/lib/format";
 import type { ImportBatch, Profile, Receipt } from "@/lib/types";
 import { AccountField, accountChoices, useAccounts } from "./forms";
@@ -17,12 +16,13 @@ type EmailIdentity = {email:string;verified:boolean;primary:boolean};
 type Authenticator={type:string;created_at:number;last_used_at:number|null;codes?:string[]};
 
 export function AccountSettings({profile,today,onSignOut}:{profile:Profile;today:string;onSignOut:()=>Promise<void>}) {
-  const tab=useSearchParams().get("tab")??"profile";
+  const tab=usePlaceParam("tab")??"profile";
   const refresh=useRefresh();
-  return <><Heading title="Settings" description="Manage your preferences, security, and data."/>
-    <nav className="tabs" aria-label="Settings sections">
+  return <><AppLink href="/" className="inline-link back-link"><ChevronLeft size={16}/>Home</AppLink>
+    <Heading title="Settings" description="Manage your preferences, security, and data."><Action run={onSignOut}><LogOut size={16}/>Sign out</Action></Heading>
+    <div className="sheet"><nav className="tabs" aria-label="Settings sections">
       {[["profile","Profile"],["security","Security"],["reports","Detailed reports"],["data","Data & downloads"],["api","API tools"]].map(([value,label])=>
-        <Link href={value==="profile"?"/settings":"/settings?tab="+value} aria-current={tab===value?"page":undefined} key={value}>{label}</Link>)}
+        <AppLink inPlace href={value==="profile"?"/settings":"/settings?tab="+value} aria-current={tab===value?"page":undefined} key={value}>{label}</AppLink>)}
     </nav>
     {tab==="profile"&&<Card title="Your preferences" aside={<span className="tile-icon small tint-0"><UserRound size={18}/></span>}>
       <Form submit="Save preferences" run={async(data)=>{
@@ -45,7 +45,7 @@ export function AccountSettings({profile,today,onSignOut}:{profile:Profile;today
     {tab==="security"&&<Security onSignOut={onSignOut} />}
     {tab==="reports"&&<DetailedReports profile={profile} today={today}/>}
     {tab==="data"&&<DataTools profile={profile} today={today} onSignOut={onSignOut} />}
-    {tab==="api"&&<ApiTools />}
+    {tab==="api"&&<ApiTools />}</div>
   </>;
 }
 function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {

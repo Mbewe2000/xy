@@ -6,7 +6,7 @@ export interface Profile {
 export interface RecordId { id: string; }
 export interface Account extends RecordId {
   name: string; type: string; opening_date: string; opening_balance: string; balance: string;
-  closed_on: string | null; provider: string | null; custom_provider: string; subtype: string;
+  closed_on: string | null; provider: string | null; provider_key?: string | null; custom_provider: string; subtype: string;
 }
 export interface Category extends RecordId { name: string; parent: string | null }
 export interface Entry extends RecordId {
@@ -63,7 +63,7 @@ export interface GoalProgress {
   spent?: string; items_total?: number; items_purchased?: number;
 }
 export interface Goal extends RecordId {
-  name: string; kind: string; target: string; due: string | null; progress: GoalProgress;
+  name: string; emoji: string; kind: string; target: string; due: string | null; progress: GoalProgress;
 }
 export interface PurchaseItem extends RecordId {
   goal: string; name: string; price: string; entry: string | null; purchased: boolean; paid: string | null;
@@ -76,7 +76,10 @@ export interface CashFlow {
   categories: { expenses: CashFlowCategory[]; income: CashFlowCategory[] };
 }
 export interface Provider extends RecordId { key: string; name: string; type: string; aliases: string; }
-export interface Allocation extends RecordId { goal: string; account: string; amount: string; released_at: string | null; transfer_id: string | null; }
+export interface Allocation extends RecordId {
+  goal: string; account: string; destination: string | null; amount: string;
+  created_at: string; released_at: string | null; transfer_id: string | null;
+}
 export interface Receipt extends RecordId { entry: string; filename: string; created_at: string; }
 export interface ImportBatch extends RecordId {
   account: string; committed_at: string | null; undone_at: string | null;

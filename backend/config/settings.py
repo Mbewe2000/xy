@@ -18,6 +18,8 @@ if not SECRET_KEY:
 ORIGIN = env("PLANNER_ORIGIN", "http://localhost:3000").rstrip("/")
 ALLOWED_HOSTS = env("PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1" if DEBUG else "").split(",")
 CSRF_TRUSTED_ORIGINS = [ORIGIN] if not DEBUG else [ORIGIN, "http://127.0.0.1:3000"]
+if DEBUG and (dev_origin := env("PLANNER_DEV_ORIGIN")):
+    CSRF_TRUSTED_ORIGINS.append(dev_origin.rstrip("/"))
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 USE_TZ = True

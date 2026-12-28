@@ -1,73 +1,85 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Check, ChevronRight, CreditCard, Landmark, Plus, ReceiptText, Search, Wallet } from "lucide-react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { ArrowRight, CalendarClock, Check, ChevronRight, CreditCard, Landmark, ListFilter, Plus, Search, Wallet } from "lucide-react";
 import { useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
+import { AppLink, navigate, useFocusedRecord, usePlaceParam } from "@/lib/navigation";
 import { cash, human, niceDay, shiftDay } from "@/lib/format";
 import type { Account, Allocation, Budget, Commitment, Entry, Forecast, Goal, Loan, Occurrence, Profile, Receipt, SafeToSpend, Schedule } from "@/lib/types";
 import { AccountField, accountChoices, Amount, categoryChoices, DateField, FREQUENCIES, opts, SettlementForm, type QuickKind, useAccounts, useCategories } from "./forms";
-import { AccountGlyph } from "./dashboard";
-import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, Status, str } from "./ui";
+import { AccountGlyph, Balance } from "./dashboard";
+import { Calendar } from "./planner";
+import { GoalEmoji } from "./goal-emoji";
+import { ProviderLogo } from "./provider-logo";
+import { providerLogos } from "@/lib/provider-logos";
+import { Action, Boundary, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, Status, str } from "./ui";
 
 type Props = { profile: Profile; today: string; open: (kind: QuickKind) => void };
 const sections = [
-  ["accounts", "Accounts"], ["transactions", "Transactions"], ["bills", "Bills & subscriptions"], ["loans", "Loans"],
+  ["accounts", "Overview"], ["transactions", "Transactions"], ["calendar", "Calendar"], ["bills", "Bills & subscriptions"], ["loans", "Loans"],
   ["budgets", "Budgets"], ["goals", "Savings goals"],
 ];
+const actions: Record<string, [QuickKind, string]> = {
+  transactions: ["expense", "Add expense"], calendar: ["event", "Add event"], bills: ["bill", "New bill"], loans: ["loan", "New loan"],
+  budgets: ["budget", "New budget"], goals: ["goal", "New goal"],
+};
 const format = (profile: Profile, amount: number | string) => cash(amount, profile.currency, profile.privacy_mode);
 const nameFor = (accounts: Account[], id: string | null) => accounts.find((account) => account.id === id)?.name ?? "Unassigned";
-const pick = (section: string): QuickKind => ({ loans: "loan", bills: "bill", budgets: "budget", goals: "goal", transactions: "expense" })[section] as QuickKind || "account";
 
 export function Money({ profile, today, section, open }: Props & { section: string }) {
-  const label = ({ loans: "New loan", bills: "New bill", budgets: "New budget", goals: "New goal", transactions: "Add expense" })[section] ?? "Add account";
-  return <><Heading title="Money" description="Manage balances, commitments, and spending in one place.">
-    <button className="button primary" onClick={() => open(pick(section))}><Plus size={17} />{label}</button></Heading>
-    <nav className="tabs" aria-label="Money sections">{sections.map(([key, label]) => <Link key={key} href={key === "accounts" ? "/money" : "/money/" + key}
-      aria-current={section === key ? "page" : undefined}>{label}</Link>)}</nav>
-    {section === "transactions" ? <Transactions profile={profile} today={today} open={open} /> :
-      section === "bills" ? <Bills profile={profile} today={today} /> : section === "loans" ? <Loans profile={profile} today={today} /> :
-      section === "budgets" ? <Budgets profile={profile} today={today} open={open} /> :
-      section === "goals" ? <Goals profile={profile} today={today} /> : <Accounts profile={profile} today={today} />}
+  const accounts = useAccounts();
+  const [chosen, setChosen] = useState("");
+  const [showClosed, setShowClosed] = useState(false);
+  const all = accounts.data?.results ?? [];
+  const rows = all.filter((account) => showClosed || !account.closed_on);
+  const selected = rows.find((account) => account.id === chosen) ?? rows[0];
+  const [kind, label] = actions[section] ?? ["account", "Add account"];
+  return <><Heading title="Money" description="Balances, payments, and dates in one place.">
+    <button className="button primary" onClick={() => open(kind)}><Plus size={17} />{label}</button></Heading>
+    <ErrorNote error={accounts.error} />
+    {accounts.isPending ? <Spinner /> : <div className="account-rail">{rows.map((account) => <button key={account.id} className={"bank-card tone-" + all.indexOf(account) % 3}
+      aria-pressed={account.id === selected?.id} onClick={() => { setChosen(account.id); if (section !== "accounts") navigate("/money", false, true); }}>
+      <span className="bank-card-top"><strong>{account.name}</strong><span>{account.closed_on ? "Closed" : human(account.type)}</span></span>
+      <span className="bank-card-balance"><Balance text={format(profile, account.balance)} /></span>
+      <span className="bank-card-glyph">{account.provider_key && Object.hasOwn(providerLogos, account.provider_key) ?
+        <ProviderLogo providerKey={account.provider_key}/> : <AccountGlyph type={account.type}/>}</span></button>)}
+      {!rows.length && <button className="bank-card blank" onClick={() => open("account")}><Plus size={22} />Add your first account</button>}</div>}
+    <div className="sheet">
+      <nav className="tabs" aria-label="Money sections">{sections.map(([key, name]) => <AppLink inPlace key={key} href={key === "accounts" ? "/money" : "/money/" + key}
+        aria-current={section === key ? "page" : undefined}>{name}</AppLink>)}</nav>
+      <div hidden={section !== "calendar"}><Boundary path="calendar"><Calendar profile={profile} today={today} /></Boundary></div>
+      {section === "calendar" ? null : section === "transactions" ? <Transactions profile={profile} today={today} open={open} /> :
+        section === "bills" ? <Bills profile={profile} today={today} /> : section === "loans" ? <Loans profile={profile} today={today} /> :
+        section === "budgets" ? <Budgets profile={profile} today={today} open={open} /> :
+        section === "goals" ? <Goals profile={profile} today={today} /> : <>
+          {all.some((account) => account.closed_on) && <label className="check-field show-closed"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)} />Show closed accounts</label>}
+          {selected && <AccountDetails key={selected.id} selected={selected} profile={profile} today={today} onRemoved={() => setChosen("")} />}</>}
+    </div>
   </>;
 }
 
-function Accounts({ profile, today }: Pick<Props, "profile" | "today">) {
-  const accounts = useAccounts();
-  const [chosen, setChosen] = useState("");
+function AccountDetails({ selected, profile, today, onRemoved }: Pick<Props, "profile" | "today"> & { selected: Account; onRemoved: () => void }) {
   const [reconcile, setReconcile] = useState(false);
   const [close, setClose] = useState(false);
   const [rename, setRename] = useState(false);
-  const [showClosed, setShowClosed] = useState(false);
   const refresh = useRefresh();
-  const all = accounts.data?.results ?? [];
-  const rows = all.filter(account=>showClosed||!account.closed_on);
-  const selected = rows.find((account) => account.id === chosen) ?? rows[0];
   const route = selected ? "money/accounts/" + selected.id + "/" : "";
   const spend = useApi<SafeToSpend>(selected ? url("money/safe-to-spend/", { account_id: selected.id }) : null);
   const forecast = useApi<Forecast>(selected ? API + route + "forecast/" : null);
   return <>
-    <ErrorNote error={accounts.error} />
-    {all.some(account=>account.closed_on) && <label className="check-field show-closed"><input type="checkbox" checked={showClosed} onChange={event=>setShowClosed(event.target.checked)}/>Show closed accounts</label>}
-    <div className="tile-grid">{rows.map((account, index) => <button key={account.id} className={"account-tile" + (account.id === selected?.id ? " selected" : "")} onClick={() => setChosen(account.id)}>
-      <span className="row between"><span className={"tile-icon tint-" + (index % 3)}><AccountGlyph type={account.type} /></span><ChevronRight size={18} /></span>
-      <strong>{account.name}</strong><span>{format(profile, account.balance)}</span><small>{account.closed_on ? "Closed" : human(account.type)}</small>
-    </button>)}</div>
-    {accounts.isPending ? <Spinner /> : !selected ? <Empty text="Add an account to start tracking balances." /> :
     <div className="detail-grid money-details"><Card title={selected.name} aside={<Status label={selected.closed_on ? "Closed" : "Active"} tone={selected.closed_on ? "muted" : "green"} />}>
       <ErrorNote error={spend.error} />
       {spend.data && [["Balance", spend.data.balance], ["Committed", spend.data.committed], ["Protected savings", spend.data.protected_savings],
         ["Safe to spend per day", spend.data.daily_amount]].map(([label, amount]) => <div className="detail-line" key={label}><span>{label}</span><strong>{format(profile, amount)}</strong></div>)}
       <div className="toolbar account-actions"><button className="button secondary" onClick={() => setRename(true)}>Rename</button>
         {!selected.closed_on && <><button className="button secondary" onClick={() => setReconcile(true)}>Reconcile</button><button className="button secondary" onClick={() => setClose(true)}>Close account</button></>}
-        <RemoveRecord key={selected.id} path={route} label="Delete account" description="An account with financial history will be closed and hidden from active accounts." onRemoved={()=>setChosen("")}/></div>
+        <RemoveRecord key={selected.id} path={route} label="Delete account" description="An account with financial history will be closed and hidden from active accounts." onRemoved={onRemoved}/></div>
     </Card><Card title="Balance forecast"><ErrorNote error={forecast.error}/>
       {forecast.data?.next_payday && <div className="detail-line"><div><strong>Next payday</strong><small>{forecast.data.next_payday.label} · {niceDay(forecast.data.next_payday.due)}</small></div><strong className="positive">{format(profile, forecast.data.next_payday.amount)}</strong></div>}
       {forecast.data?.first_shortfall && <p className="notice error">Projected shortfall on {niceDay(forecast.data.first_shortfall)}.</p>}
       {forecast.data?.timeline.length ? forecast.data.timeline.slice(0, 8).map((row) => <div className="detail-line" key={row.date}><span>{niceDay(row.date)}</span><strong>{format(profile, row.projected)}</strong></div>)
         : <Empty text="No scheduled cash movements in this range." />}
-    </Card></div>}
+    </Card></div>
     {reconcile && selected && <Reconcile account={selected} today={today} profile={profile} onClose={() => setReconcile(false)} />}
     {rename && selected && <Modal title="Rename account" onClose={() => setRename(false)}><Form run={async (data) => {
       await write(API + route, { name: str(data,"name") }, { method:"PATCH" }); await refresh();
@@ -106,8 +118,7 @@ function Transactions({ profile, today, open }: Props) {
   const [account, setAccount] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const focus = useSearchParams().get("focus");
-  const [selected, setSelected] = useState<string | null>(focus);
+  const { selected, select: setSelected } = useFocusedRecord();
   const path = url("money/transactions/", { page: String(page), q: query, account, kind, status, category_group: category });
   const list = useApi<Page<Entry>>(path);
   const accounts = useAccounts();
@@ -115,8 +126,10 @@ function Transactions({ profile, today, open }: Props) {
   const choices = categoryChoices(categories.data?.results);
   const labels = new Map(choices.map(choice=>[choice.value,choice.label]));
   const entries = list.data?.results ?? [];
+  const accountRows = accounts.data?.results ?? [];
+  const [filtering, setFiltering] = useState(false);
   return <Card title="Transaction history">
-    <div className="toolbar filters"><label className="filter-search"><Search size={17} /><input aria-label="Search transactions" placeholder="Search payee or category" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label>
+    <div className={"toolbar filters entry-filters" + (filtering ? " open" : "")}><button type="button" className="icon-btn filter-toggle" aria-label="Filters" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}><ListFilter size={18} /></button><label className="filter-search"><Search size={17} /><input aria-label="Search transactions" placeholder="Search payee or category" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label>
       <Select placeholder="All accounts" value={account} onChange={(value)=>{setAccount(value);setPage(1);}}
         options={(accounts.data?.results ?? []).map((row)=>({value:row.id,label:row.name}))} />
       <Select placeholder="All types" value={kind} onChange={(value)=>{setKind(value);setPage(1);}}
@@ -126,13 +139,18 @@ function Transactions({ profile, today, open }: Props) {
       <Select placeholder="Posted" value={status} onChange={(value)=>{setStatus(value);setPage(1);}} options={opts(["all","voided"])} />
     </div>
     <ErrorNote error={list.error ?? accounts.error ?? categories.error} />
-    {list.isPending ? <div className="table-loader"><Spinner /></div> : entries.length ? <div className="table-wrap"><table>
-      <thead><tr><th>Transaction</th><th>Category</th><th>Account</th><th>Date</th><th>Amount</th><th><span className="sr-only">Details</span></th></tr></thead>
-      <tbody>{entries.map((entry) => <tr key={entry.id}><td><button className="table-link" onClick={() => setSelected(entry.id)}><ReceiptText size={17} /><span><strong>{entry.payee || human(entry.kind)}</strong><small>{entry.voided_at ? "Reversed" : human(entry.kind)}</small></span></button></td>
-        <td>{entry.category ? labels.get(entry.category) ?? "—" : ["expense","income","refund"].includes(entry.kind) ? "Uncategorized" : "—"}</td>
-        <td>{nameFor(accounts.data?.results ?? [],entry.account)}</td><td>{niceDay(entry.date)}</td><td className={Number(entry.amount)>0 && !entry.voided_at ? "positive amount-cell" : "amount-cell"}>{format(profile, entry.amount)}</td>
-        <td><button className="icon-btn" onClick={() => setSelected(entry.id)} aria-label={"Open " + (entry.payee || human(entry.kind))}><ChevronRight size={17} /></button></td></tr>)}</tbody>
-    </table></div> : <><Empty text="No matching transactions." /><button className="button secondary" onClick={() => open("expense")}>Record expense</button></>}
+    {list.isPending ? <div className="table-loader"><Spinner /></div> : entries.length ? entries.map((entry, index) => {
+      const name = entry.payee || human(entry.kind);
+      const owner = accountRows.findIndex((row) => row.id === entry.account);
+      const group = entry.category ? labels.get(entry.category) : ["expense","income","refund"].includes(entry.kind) ? "Uncategorized" : human(entry.kind);
+      return <div key={entry.id}>
+        {entry.date !== entries[index - 1]?.date && <h3 className="day-label">{entry.date === today ? "Today" : niceDay(entry.date, { weekday: "short", day: "numeric", month: "short" })}</h3>}
+        <button className="record-row row-button entry-row" onClick={() => setSelected(entry.id)}>
+          <span className="entry-mark">{[...name][0].toUpperCase()}{owner >= 0 && <i className={"tone-" + owner % 3} />}</span>
+          <span className={"row-label" + (entry.voided_at ? " completed" : "")}><strong>{name}</strong><small>{[entry.voided_at && "Reversed", group, accountRows[owner]?.name].filter(Boolean).join(" · ")}</small></span>
+          <span className={"line-amount" + (Number(entry.amount) > 0 && !entry.voided_at ? " positive" : "")}>{format(profile, entry.amount)}</span>
+        </button></div>;
+    }) : <><Empty text="No matching transactions." /><button className="button secondary" onClick={() => open("expense")}>Record expense</button></>}
     <Pager data={list.data} page={page} setPage={setPage} />
     {selected && <TransactionDetail id={selected} profile={profile} today={today} onClose={() => setSelected(null)} />}
   </Card>;
@@ -180,7 +198,7 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
 function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   const [tab,setTab] = useState("upcoming");
   const [page,setPage] = useState(1);
-  const focus = useSearchParams().get("focus");
+  const focus = usePlaceParam("focus");
   const [occurrence,setOccurrence] = useState<Occurrence | null>(null);
   const [schedule,setSchedule] = useState<Schedule | null>(null);
   const [payment,setPayment] = useState<Commitment | null>(null);
@@ -251,7 +269,7 @@ function Loans({ profile,today }: Pick<Props,"profile"|"today">) {
   const [page,setPage]=useState(1);
   const [pay,setPay]=useState<Commitment|null>(null);
   const [history,setHistory]=useState<Loan|null>(null);
-  const focus=useSearchParams().get("focus");
+  const focus=usePlaceParam("focus");
   const rows=useApi<Page<Loan>>(url("money/loans/",{page:String(page)}));
   const totals=useApi<{i_owe:string;owed_to_me:string}>(API+"money/loans/totals/");
   return <><div className="detail-grid"><Card title="I owe"><p className="metric">{format(profile,totals.data?.i_owe??"0")}</p></Card><Card title="Owed to me"><p className="metric">{format(profile,totals.data?.owed_to_me??"0")}</p></Card></div>
@@ -292,16 +310,16 @@ function Budgets({ profile,open }: Props) {
 function Goals({ profile }: Pick<Props,"profile"|"today">) {
   const accounts=useAccounts();
   const [page,setPage]=useState(1);
-  const list=useApi<Page<Goal>>(url("money/goals/",{kind:"standard",page:String(page)}));
+  const list=useApi<Page<Goal>>(url("money/goals/",{page:String(page)}));
   const [chosen,setChosen]=useState<Goal|null>(null);
   const allocations=useApi<Page<Allocation>>(chosen?url("money/allocations/",{goal:chosen.id}):null);
   const refresh=useRefresh();
   const goals=list.data?.results;
   return <><ErrorNote error={list.error??allocations.error}/><div className="tile-grid">
-    {goals?.map((goal)=><Card key={goal.id} title={goal.name} aside={<span className="tile-icon small tint-2"><Wallet size={18}/></span>}>
+    {goals?.map((goal)=><Card key={goal.id} title={goal.name} aside={goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <Wallet size={18} aria-hidden="true"/>}>
       <p className="metric">{format(profile,goal.progress.funded)}</p><p className="muted">of {format(profile,goal.target)}{goal.due?" · "+niceDay(goal.due):""}</p>
       <progress max={Number(goal.target)} value={Math.min(Number(goal.target),Number(goal.progress.funded))} aria-label="Goal funded"/>
-      <button className="button secondary goal-action" onClick={()=>setChosen(goal)}>Manage savings <ArrowRight size={15}/></button>
+      {goal.kind === "project" ? <AppLink className="button secondary goal-action" href={"/tasks/savings-projects/"+goal.id}>Manage project savings <ArrowRight size={15}/></AppLink> : <button className="button secondary goal-action" onClick={()=>setChosen(goal)}>Manage savings <ArrowRight size={15}/></button>}
     </Card>)}</div>{list.isPending?<Spinner/>:!goals?.length&&<Card><Empty text="No savings goals yet."/></Card>}
     <Pager data={list.data} page={page} setPage={setPage}/>
     {chosen&&<Modal title={chosen.name} onClose={()=>setChosen(null)}>
@@ -309,7 +327,9 @@ function Goals({ profile }: Pick<Props,"profile"|"today">) {
         await write(API+"money/allocations/",{goal:chosen.id,account:str(data,"account"),amount:str(data,"amount"),
           ...(str(data,"destination")?{destination:str(data,"destination")}:{})},{key});await refresh();
       }}><Amount/><AccountField accounts={accountChoices(accounts.data?.results)}/><AccountField accounts={accountChoices(accounts.data?.results)} name="destination" label="Transfer to (optional)" required={false} value=""/></Form>
-      <h3 className="subheading">Allocations</h3>{allocations.data?.results.map((item)=><div key={item.id} className="detail-line"><span>{format(profile,item.amount)} · {nameFor(accounts.data?.results??[],item.account)}{item.released_at?" · Released":""}</span>
+      <h3 className="subheading">Funding history</h3>{allocations.data?.results.map((item)=><div key={item.id} className="detail-line">
+        <span>{format(profile,item.amount)}<small>{niceDay(item.created_at.slice(0,10))} · {nameFor(accounts.data?.results??[],item.account)}
+          {item.destination?" → "+nameFor(accounts.data?.results??[],item.destination):""}{item.released_at?" · Released":""}</small></span>
         <RemoveRecord path={"money/allocations/"+item.id+"/"} label="Delete allocation" description="The allocation is removed. Any posted transfer stays in your ledger."/></div>)}
       <RemoveRecord path={"money/goals/"+chosen.id+"/"} label="Delete savings goal" description="This releases its allocations. Posted transfers stay in your ledger." onRemoved={()=>setChosen(null)}/>
     </Modal>}

@@ -12,6 +12,10 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5",
     "@fontsource-variable/manrope": "^5",
+    "@fontsource-variable/roboto-flex": "^6.0.1",
+    "@fontsource/arvo": "^6.0.0",
+    "@fontsource/google-sans": "^6.0.1",
+    "@fontsource/unbounded": "^6.0.1",
     "@tanstack/react-query": "^5",
     "lucide-react": "^1.95.0",
     "next": "^16",

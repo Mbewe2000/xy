@@ -1,29 +1,34 @@
 "use client";
 
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, CalendarDays, ChartNoAxesCombined, ChevronDown,
-  CircleHelp, ClipboardCheck, Eye, EyeOff, FolderKanban, House, LogOut, Menu, Plus, Search, Settings,
-  Wallet, X } from "lucide-react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { API, AUTH, ApiError, read, url, useApi, write } from "@/lib/api";
-import { dayKey, human } from "@/lib/format";
+import { QueryClient, QueryClientProvider, useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, CalendarDays, ChartPie,
+  CircleHelp, ClipboardCheck, Coins, Eye, EyeOff, FolderKanban, House, PiggyBank, Plus, Settings, Wallet } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Activity, type CSSProperties, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { API, AUTH, ApiError, useApi, write } from "@/lib/api";
+import { dayKey } from "@/lib/format";
+import { AppLink, navigate, type Place, PlaceContext, takeKeepScroll } from "@/lib/navigation";
 import type { Profile } from "@/lib/types";
 import { AuthScreen, Brand } from "./auth";
 import { Dashboard } from "./dashboard";
+import { Reports } from "./reports";
 import { Money } from "./money";
 import { Planner } from "./planner";
-import { Reports } from "./reports";
 import { AccountSettings } from "./settings";
 import { QuickForm, type QuickKind } from "./forms";
-import { Action, Empty, ErrorNote, Field, Modal, Spinner } from "./ui";
+import { Boundary, ErrorNote, Modal, Spinner } from "./ui";
 
-const primary = [
-  { path: "/", name: "Today", icon: House }, { path: "/money", name: "Money", icon: Wallet },
-  { path: "/tasks", name: "Tasks & projects", icon: ClipboardCheck },
-  { path: "/calendar", name: "Calendar", icon: CalendarDays }, { path: "/reports", name: "Reports", icon: ChartNoAxesCombined },
+const tabs = [
+  { id: "analytics", path: "/reports", name: "Analytics", icon: ChartPie },
+  { id: "home", path: "/", name: "Home", icon: House },
+  { id: "money", path: "/money", name: "Money", icon: Wallet },
+  { id: "settings", path: "/settings", name: "Settings", icon: Settings },
 ];
+function tabFor(path: string) {
+  const route = path.split("/")[1];
+  if (route === "money" || route === "calendar") return "money";
+  return route === "reports" ? "analytics" : route === "settings" ? "settings" : "home";
+}
 const addChoices: { key: QuickKind; label: string; icon: typeof Plus }[] = [
   { key: "expense", label: "Expense", icon: ArrowUpRight }, { key: "income", label: "Income", icon: ArrowDownLeft },
   { key: "transfer", label: "Transfer", icon: ArrowRightLeft }, { key: "bill", label: "Bill or subscription", icon: Wallet },
@@ -34,17 +39,15 @@ const addChoices: { key: QuickKind; label: string; icon: typeof Plus }[] = [
 
 export function Daybook() {
   const [client] = useState(() => new QueryClient({ defaultOptions: {
-    queries: { staleTime: 15_000, retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1 },
+    queries: { staleTime: 15_000, gcTime: 30 * 60_000, retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1 },
   } }));
   return <QueryClientProvider client={client}><Workspace /></QueryClientProvider>;
 }
 
 function Workspace() {
   const pathname = usePathname();
-  const router = useRouter();
+  const query = useSearchParams().toString();
   const client = useQueryClient();
-  const [navOpen, setNavOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [quick, setQuick] = useState<QuickKind | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -52,18 +55,18 @@ function Workspace() {
   const profileQuery = useApi<Profile>(API + "me/");
   const unauthorized = profileQuery.error instanceof ApiError && [401, 403].includes(profileQuery.error.status);
   const profile = unauthorized ? undefined : profileQuery.data;
-  const [route = "", key, detail] = pathname.split("/").filter(Boolean);
-  const view = route === "projects" ? "tasks" : route;
-
-  useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && profile) {
-        event.preventDefault(); setSearchOpen(true);
-      }
-    }
-    addEventListener("keydown", shortcut);
-    return () => removeEventListener("keydown", shortcut);
-  }, [profile]);
+  const [view = "", key] = pathname.split("/").filter(Boolean);
+  const active = tabFor(pathname);
+  const [places, setPlaces] = useState<Record<string, Place>>({});
+  if (places[active]?.path !== pathname || places[active].query !== query) setPlaces({ ...places, [active]: { path: pathname, query } });
+  const [trail, setTrail] = useState({ active, direction: 0 });
+  if (trail.active !== active) {
+    const place = (id: string) => tabs.findIndex((tab) => tab.id === id);
+    setTrail({ active, direction: Math.sign(place(active) - place(trail.active)) });
+  }
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const warming = useWarmTabs(Boolean(profile));
+  const forgetScroll = useScrollMemory(pathname);
 
   useEffect(() => {
     if (!feedback) return;
@@ -77,7 +80,9 @@ function Workspace() {
     await client.cancelQueries();
     client.removeQueries({ queryKey: ["planner"] });
     await profileQuery.refetch();
-    router.replace("/");
+    setPlaces({});
+    forgetScroll();
+    navigate("/", true);
   }
 
   if (profileQuery.isPending) return <div className="loading-screen"><Brand /><Spinner /></div>;
@@ -91,72 +96,101 @@ function Workspace() {
   }
 
   const today = dayKey(new Date(), profile.timezone);
-  const person = profile.first_name || profile.username;
   const selectQuick = (kind: QuickKind) => { setAddOpen(false); setQuick(kind); };
-  const current = primary.find((item) => item.path === "/" + view)?.name ?? (view === "settings" ? "Settings" : "Today");
+  async function togglePrivacy() {
+    try {
+      setPrivacyError(undefined);
+      const updated = await write<Profile>(API + "me/", { privacy_mode: !profile!.privacy_mode }, { method: "PATCH" });
+      client.setQueryData(["planner", API + "me/"], updated);
+    } catch (error) { setPrivacyError(error); }
+  }
+  const privacyLabel = profile.privacy_mode ? "Show amounts" : "Hide amounts";
+  const addButtons = addChoices.map(({ key, label, icon: Icon }) => <button key={key} onClick={() => selectQuick(key)}><Icon size={17} />{label}</button>);
+  function panel(path: string) {
+    const [route = "", key, detail] = path.split("/").filter(Boolean);
+    if (route === "money" || route === "calendar") return <Money profile={profile!} today={today} section={route === "calendar" ? "calendar" : key ?? "accounts"} open={selectQuick} />;
+    if (route === "tasks" || route === "projects") return <Planner profile={profile!} today={today}
+      section={route === "projects" ? "projects" : key} selected={route === "projects" ? key : detail} open={selectQuick} />;
+    if (route === "settings") return <AccountSettings profile={profile!} today={today} onSignOut={signOut} />;
+    if (route === "reports") return <Reports profile={profile!} today={today}/>;
+    return <Dashboard profile={profile!} today={today} open={selectQuick} onMore={()=>setAddOpen(true)}/>;
+  }
+  function tabHref(id: string) {
+    const { path } = tabs.find((tab) => tab.id === id)!;
+    const place = places[id];
+    // Return to where this tab was left. Home and the open tab go to their first screen.
+    return id === "home" || id === active || !place ? path : place.path + (place.query && "?" + place.query);
+  }
+  function swipeStart(event: TouchEvent) {
+    const { clientX: x, clientY: y } = event.touches[0];
+    const blocked = event.touches.length > 1 || x < 24 || x > innerWidth - 24 || (event.target as Element).closest("dialog,.account-rail,.circle-rail,.tabs,.table-wrap,input,textarea,[popover]");
+    swipe.current = blocked ? null : { x, y };
+  }
+  function swipeEnd(event: TouchEvent) {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start) return;
+    const x = event.changedTouches[0].clientX - start.x, y = event.changedTouches[0].clientY - start.y;
+    const next = tabs[tabs.findIndex((tab) => tab.id === active) - Math.sign(x)];
+    if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next.id));
+  }
   return <div className="workspace" data-theme={profile.theme}>
-    {navOpen && <button className="nav-shade" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
-    <aside className={"sidebar" + (navOpen ? " opened" : "")}>
-      <Link href="/" className="brand-link" onClick={() => setNavOpen(false)}><Brand /></Link>
-      <nav aria-label="Main navigation" className="side-nav">{primary.map(({ path, name, icon: Icon }) => {
-        const current = path === "/" ? !view : path === "/" + view;
-        return <Link key={path} href={path} aria-current={current ? "page" : undefined} className={current ? "active" : ""}
-          onClick={() => setNavOpen(false)}><Icon size={19} strokeWidth={1.9} />{name}</Link>;
-      })}</nav>
-      <div className="side-bottom">
-        <Link href="/settings" className={"settings-link" + (view === "settings" ? " active" : "")} onClick={() => setNavOpen(false)}><Settings size={18} />Settings</Link>
-        <div className="sidebar-person"><span className="avatar">{person.slice(0, 1).toUpperCase()}</span><div><strong>{person}</strong><small>Personal workspace</small></div>
-          <Action className="icon-btn" run={signOut}><LogOut size={16} /><span className="sr-only">Sign out</span></Action></div>
+    <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
+      <ErrorNote error={privacyError} />
+      {tabs.map(({ id, path }) => {
+        const place = places[id] ?? { path, query: "" };
+        return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
+          <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
+        </Activity>;
+      })}
+    </main>
+    <nav className="dock" aria-label="Main navigation">
+      <span className="dock-indicator" aria-hidden="true" style={{ transform: `translateX(${tabs.findIndex((tab) => tab.id === active) * 100}%)` }}><i key={active} /></span>
+      {tabs.map(({ id, name, icon: Icon }) => <AppLink key={id} href={tabHref(id)} aria-label={name} aria-current={id === active ? "page" : undefined}><Icon size={20} strokeWidth={2} /></AppLink>)}
+    </nav>
+    {addOpen && <Modal title="More" onClose={() => setAddOpen(false)}>
+      <div className="add-grid">{addButtons}
+        <button onClick={()=>selectQuick("goal")}><PiggyBank size={17}/>Savings goal</button>
+        <button onClick={()=>selectQuick("account")}><Wallet size={17}/>Add account</button>
+        <button onClick={()=>selectQuick("budget")}><Coins size={17}/>Budget</button>
       </div>
-    </aside>
-    <section className="workspace-main">
-      <header className="topbar">
-        <div className="row"><button className="icon-btn mobile-menu" aria-label="Open navigation" onClick={() => setNavOpen(!navOpen)}>{navOpen ? <X size={20} /> : <Menu size={21} />}</button><span className="crumb">Workspace</span><span className="crumb-divider">/</span><strong>{current}</strong></div>
-        <div className="top-actions">
-          <button className="search-trigger" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Search</span><kbd>Ctrl K</kbd></button>
-          <button className="icon-btn privacy" aria-label={profile.privacy_mode ? "Show amounts" : "Hide amounts"} title={profile.privacy_mode ? "Show amounts" : "Hide amounts"} onClick={async () => {
-            try { setPrivacyError(undefined); const updated = await write<Profile>(API + "me/", { privacy_mode: !profile.privacy_mode }, { method: "PATCH" }); client.setQueryData(["planner", API + "me/"], updated); }
-            catch (error) { setPrivacyError(error); }
-          }}>{profile.privacy_mode ? <EyeOff size={19} /> : <Eye size={19} />}</button>
-          <div className="add-control"><button className="button primary" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}><Plus size={17} /> Add new <ChevronDown size={14} /></button>
-            {addOpen && <><button className="menu-scrim" aria-label="Close Add new" onClick={() => setAddOpen(false)} /><div className="add-menu">{addChoices.map(({ key, label, icon: Icon }) => <button key={key} onClick={() => selectQuick(key)}><Icon size={17} />{label}</button>)}</div></>}
-          </div>
-        </div>
-      </header>
-      <main className="main">
-        <ErrorNote error={privacyError} />
-        {view === "money" ? <Money profile={profile} today={today} section={key ?? "accounts"} open={selectQuick} /> :
-          ["tasks", "calendar"].includes(view) ? <Planner profile={profile} today={today} page={view}
-            section={route === "projects" ? "projects" : key} selected={route === "projects" ? key : detail} open={selectQuick} /> :
-          view === "reports" ? <Reports profile={profile} today={today} /> :
-          view === "settings" ? <AccountSettings profile={profile} today={today} onSignOut={signOut} /> :
-          <Dashboard profile={profile} today={today} open={selectQuick} />}
-      </main>
-    </section>
-    <nav className="mobile-nav" aria-label="Mobile navigation">{primary.filter(({ path }) => path !== "/reports").map(({ path, name, icon: Icon }, index) =>
-      <Link key={path} style={{ gridColumn: index > 1 ? index + 2 : index + 1 }} href={path} aria-current={path === (view ? "/" + view : "/") ? "page" : undefined}><Icon size={19} /><span>{path === "/tasks" ? "Tasks" : name}</span></Link>
-    )}<button aria-label="Add item" onClick={() => setAddOpen(!addOpen)}><Plus size={23} /></button></nav>
+      <div className="toolbar wrap home-more-links">
+        <AppLink className="button secondary" href="/money" onClick={()=>setAddOpen(false)}>Money</AppLink>
+        <AppLink className="button secondary" href="/tasks" onClick={()=>setAddOpen(false)}>Tasks &amp; projects</AppLink>
+        <button className="icon-btn" aria-label={privacyLabel} onClick={togglePrivacy}>{profile.privacy_mode ? <EyeOff size={19}/> : <Eye size={19}/>}</button>
+      </div>
+    </Modal>}
     {quick && <QuickForm kind={quick} today={today} onClose={() => setQuick(null)} onSaved={() => { setQuick(null); setFeedback("Saved to Daybook"); }} />}
-    {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} />}
     {feedback && <div className="toast" role="status">{feedback}</div>}
   </div>;
 }
 
-type SearchResults = Record<"tasks" | "projects" | "transactions" | "billers", { id: string; label: string }[]>;
-const searchTargets = { tasks: "/tasks", projects: "/tasks/projects", transactions: "/money/transactions", billers: "/money/bills" };
+/** Runs the hidden tabs once after the open tab has loaded, so their data is ready before the first visit. */
+function useWarmTabs(ready: boolean) {
+  const [stage, setStage] = useState<"waiting" | "warming" | "done">("waiting");
+  const fetching = useIsFetching();
+  if (!ready && stage !== "waiting") setStage("waiting");
+  useEffect(() => {
+    if (!ready || stage === "done" || fetching) return;
+    const timer = setTimeout(() => setStage(stage === "waiting" ? "warming" : "done"), 500);
+    return () => clearTimeout(timer);
+  }, [ready, stage, fetching]);
+  return stage === "warming";
+}
 
-function SearchModal({ onClose }: { onClose: () => void }) {
-  const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => { const timer = setTimeout(() => setSearch(input.trim()), 200); return () => clearTimeout(timer); }, [input]);
-  const result = useApi<SearchResults>(search.length >= 2 ? url("search/", { q: search }) : null);
-  return <Modal title="Search Daybook" onClose={onClose}><Field label="Search your records"><input placeholder="Try groceries or a project name" value={input} onChange={(e) => setInput(e.target.value)} /></Field>
-    <ErrorNote error={result.error} />{search.length >= 2 && result.isPending && <Spinner />}
-    {result.data && (Object.values(result.data).some((items) => items.length) ? Object.entries(result.data).map(([group, items]) =>
-      items.length > 0 && <div className="search-group" key={group}><h3>{human(group)}</h3>{items.map((item) => {
-        const target = searchTargets[group as keyof SearchResults];
-        const href = group === "projects" ? target + "/" + item.id : target + "?focus=" + item.id;
-        return <Link key={item.id} onClick={onClose} href={href}>{item.label || "Untitled"}</Link>;
-      })}</div>) : <Empty text="No matching records." />)}
-  </Modal>;
+/** Keeps a scroll position for each address, because all tabs share the page's scrollbar. */
+function useScrollMemory(pathname: string) {
+  const positions = useRef<Record<string, number>>({});
+  const shown = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const first = shown.current === null;
+    shown.current = pathname;
+    if (!takeKeepScroll() && !first) window.scrollTo(0, positions.current[pathname] ?? 0);
+  }, [pathname]);
+  useEffect(() => {
+    const save = () => { if (shown.current !== null) positions.current[shown.current] = window.scrollY; };
+    addEventListener("scroll", save, { passive: true });
+    return () => removeEventListener("scroll", save);
+  }, []);
+  return () => { positions.current = {}; };
 }

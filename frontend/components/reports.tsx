@@ -1,13 +1,13 @@
 "use client";
 
 import { ArrowUpRight, CalendarRange, Coins, ListTodo, Wallet } from "lucide-react";
-import Link from "next/link";
 import { type CSSProperties, type MouseEvent, useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
+import { AppLink } from "@/lib/navigation";
 import { cash, niceDay, shiftDay } from "@/lib/format";
 import type { CashFlow, Commitment, Profile, Task } from "@/lib/types";
 import { SpendingChart } from "./dashboard";
-import { Card, Empty, ErrorNote, Field, Form, Heading, Select, Spinner } from "./ui";
+import { Card, Empty, ErrorNote, Field, Form, Select, Spinner } from "./ui";
 
 type BudgetRow = { id:string; label:string; spent:string; allocated:string; remaining:string };
 type GoalRow = { id:string; label:string; target:string; funded:string; per_month:string };
@@ -48,9 +48,8 @@ export function Reports({profile,today}:{profile:Profile;today:string}) {
   const savingsRows = savings.data?.series;
 
   return <>
-    <Heading title="Reports" description={niceDay(from,{month:"long",year:"numeric"})}>
-      <Link href="/settings?tab=reports" className="button secondary">Detailed reports <ArrowUpRight size={15}/></Link>
-    </Heading>
+    <div className="section-label"><h2>{niceDay(from,{month:"long",year:"numeric"})}</h2>
+      <AppLink href="/settings?tab=reports" className="inline-link">Detailed reports <ArrowUpRight size={15}/></AppLink></div>
     <Card title="Cash flow" className="month-report" aside={<span className="muted">Month to date</span>}>
       <div className="cash-flow-filters" role="group" aria-label="Cash flow view">
         {views.map(([value,label])=><button type="button" key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{label}</button>)}
@@ -176,13 +175,13 @@ function BudgetReport({rows,format}:{rows:BudgetRow[];format:(value:string)=>str
 function TaskReport({rows}:{rows:TaskRows}) {
   return <Card title="Task review" aside={<span className="tile-icon small tint-2"><ListTodo size={17}/></span>}>
     <details open><summary>Open ({rows.open.length})</summary>
-      {rows.open.map((row,i)=><div className="detail-line" key={row.id+i}><Link href={"/tasks?focus="+row.id}>{row.label}</Link><small>{row.due?niceDay(row.due):"No due date"}</small></div>)}
+      {rows.open.map((row,i)=><div className="detail-line" key={row.id+i}><AppLink href={"/tasks?focus="+row.id}>{row.label}</AppLink><small>{row.due?niceDay(row.due):"No due date"}</small></div>)}
     </details>
     <details><summary>Completed ({rows.completed.length})</summary>
-      {rows.completed.map((row,i)=><div className="detail-line" key={row.id+i}><Link href={"/tasks?focus="+row.id}>{row.title}</Link><small>{niceDay(row.completed_at.slice(0,10))}</small></div>)}
+      {rows.completed.map((row,i)=><div className="detail-line" key={row.id+i}><AppLink href={"/tasks?focus="+row.id}>{row.title}</AppLink><small>{niceDay(row.completed_at.slice(0,10))}</small></div>)}
     </details>
     <details><summary>Carried forward ({rows.carried.length})</summary>
-      {rows.carried.map((row,i)=><div className="detail-line" key={row.task_id+i}><Link href={"/tasks?focus="+row.task_id}>Open task</Link>
+      {rows.carried.map((row,i)=><div className="detail-line" key={row.task_id+i}><AppLink href={"/tasks?focus="+row.task_id}>Open task</AppLink>
         <small>{row.old_due?niceDay(row.old_due)+" → ":""}{niceDay(row.new_due)}</small></div>)}
     </details>
   </Card>;

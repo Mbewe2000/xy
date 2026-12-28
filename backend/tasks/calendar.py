@@ -111,7 +111,7 @@ def today(request):
             owned(Account, user, serializers.UUIDField().run_validation(key))
             if key
             else (
-                Account.objects.filter(owner=user, closed_on__isnull=True)
+                Account.objects.filter(owner=user, closed_on__isnull=True).exclude(subtype="savings")
                 .order_by("created_at", "pk")
                 .first()
             )

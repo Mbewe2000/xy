@@ -1,14 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { ChevronRight, Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
-import { cash, human } from "@/lib/format";
-import type { Account, Category, Commitment, Entry, Project, Provider, Task } from "@/lib/types";
-import { ErrorNote, Field, Form, Modal, Select, nullable, str } from "./ui";
+import { cash, human, shiftDay } from "@/lib/format";
+import type { Account, Category, Commitment, Entry, Goal, Loan, Occurrence, Profile, Project, Provider, Task } from "@/lib/types";
+import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
+import { Numpad } from "./numpad";
+import { ProviderLogo } from "./provider-logo";
+import { Empty, ErrorNote, Field, Form, Modal, Select, nullable, str, usePhone } from "./ui";
 
 export type QuickKind = "expense" | "income" | "transfer" | "bill" | "loan" | "task" | "project" | "event" | "account" | "category" | "budget" | "goal" | "savings-project";
 
-export const ACCOUNT_TYPES = ["bank", "mobile_money", "wallet", "cash", "deposit_institution", "other"];
+export const ACCOUNT_TYPES = ["bank", "mobile_money", "cash", "other"];
 export const FREQUENCIES = ["once", "daily", "weekly", "fortnightly", "monthly", "quarterly", "annually"];
 const labels: Record<QuickKind, string> = {
   expense: "Add expense", income: "Add income", transfer: "Record transfer", bill: "Add recurring item",
@@ -32,9 +36,38 @@ export function AccountField({ accounts, label = "Account", name = "account", va
   return <Field label={label}><Select name={name} options={accounts} placeholder="Choose account" required={required}
     defaultValue={value} autoSelectSingle={value===undefined} /></Field>;
 }
+export function useProfile() { return useApi<Profile>(API + "me/").data; }
+
+/** A number field on wide screens. On phones it opens the keypad in a sheet instead of the system keyboard. */
 export function Amount({ name = "amount", label = "Amount", defaultValue, required = true, signed = false }: {
   name?: string; label?: string; defaultValue?: string; required?: boolean; signed?: boolean;
-}) { return <Field label={label}><input name={name} type="number" step=".01" min={signed ? undefined : 0} placeholder="0.00" defaultValue={defaultValue} required={required} /></Field>; }
+}) {
+  const phone = usePhone();
+  const profile = useProfile();
+  const [value, setValue] = useState(defaultValue ?? "");
+  const [draft, setDraft] = useState<string | null>(null);
+  return <><Field label={label}><input name={name} type="number" step=".01" min={signed ? undefined : 0} placeholder="0.00" value={value} required={required}
+    inputMode={phone ? "none" : "decimal"} onChange={(event) => setValue(event.target.value)} onClick={phone ? () => setDraft(value) : undefined} /></Field>
+    {draft !== null && <Modal title={label} onClose={() => setDraft(null)}>
+      <Numpad value={value} signed={signed} currency={profile?.currency ?? "ZMW"} onChange={setDraft} />
+      <button type="button" className="button primary sheet-action" onClick={() => { setValue(draft); setDraft(null); }}>Done</button>
+    </Modal>}</>;
+}
+
+function SavedScreen({ amount, label, onClose }: { amount: string; label: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    const timer = setTimeout(() => close.current(), 2200);
+    return () => { clearTimeout(timer); dialog?.close(); };
+  }, []);
+  return <dialog ref={ref} className="saved-screen" aria-label={label} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <button type="button" onClick={onClose}><Check size={58} strokeWidth={3} /><strong>{amount}</strong><span role="status">{label}</span><small>Tap anywhere to close</small></button>
+  </dialog>;
+}
 export function DateField({ name = "date", label = "Date", defaultValue, required = true }: {
   name?: string; label?: string; defaultValue?: string; required?: boolean;
 }) { return <Field label={label}><input name={name} type="date" defaultValue={defaultValue} required={required} /></Field>; }
@@ -48,8 +81,18 @@ function quickRequest(kind: QuickKind, data: FormData, day: string): [string, Re
   switch (kind) {
     case "expense": case "income": return ["money/transactions/", { kind, account, date, amount, payee: get("name"),
       ...(get("category") ? { category: get("category") } : {}) }];
-    case "transfer": return ["money/transactions/transfer/", { source: account, destination: get("destination"),
-      amount, date, ...(get("fee") ? { fee: get("fee") } : {}) }];
+    case "transfer": {
+      const target = get("target");
+      switch (get("target_type")) {
+        case "account": return ["money/transactions/transfer/", { source: account, destination: target,
+          amount, date, ...(get("fee") ? { fee: get("fee") } : {}) }];
+        case "savings": case "project": return ["money/allocations/", { goal: target, account, amount,
+          ...(get("destination") ? { destination: get("destination") } : {}) }];
+        case "loan": return ["money/settlements/", { loan: target, account, amount, date }];
+        case "bill": return ["money/settlements/", { occurrence: target, account, amount, date }];
+        default: throw new Error("Choose where the money is going.");
+      }
+    }
     case "bill": return ["money/schedules/", { name: get("biller") || get("name"), kind: get("kind"), amount, starts_on: date,
       account: optional("account"), frequency: get("frequency"), category: optional("category"), biller_category: get("biller_category"),
       reminder_days: get("reminder_days") ? Number(get("reminder_days")) : null,
@@ -69,15 +112,33 @@ function quickRequest(kind: QuickKind, data: FormData, day: string): [string, Re
     case "category": return ["money/categories/", { name: get("name"), parent: optional("parent") }];
     case "budget": return ["money/budgets/", { category: get("category"), limit: amount, start: date, end: get("due"),
       rollover: data.has("rollover"), alert_percent: Number(get("alert_percent") || 80) }];
-    case "goal": return ["money/goals/", { name: get("name"), kind: get("kind"), target: amount, due: optional("date") }];
-    case "savings-project": return ["money/goals/", { name: get("name"), kind: "project", due: optional("date") }];
+    case "goal": return ["money/goals/", { name: get("name"), emoji: get("emoji"), kind: get("kind"), target: amount, due: optional("date") }];
+    case "savings-project": return ["money/goals/", { name: get("name"), emoji: get("emoji"), kind: "project", due: optional("date") }];
     default: throw new Error("Unknown entry type for " + day);
   }
 }
 
+const entryKinds: QuickKind[] = ["expense", "income", "transfer"];
+const transferTypes = [
+  { value: "account", label: "Another account" },
+  { value: "savings", label: "Savings goal" },
+  { value: "project", label: "Savings project" },
+  { value: "loan", label: "Loan repayment" },
+  { value: "bill", label: "Bill or subscription payment" },
+];
+
 export function QuickForm({ kind, today, project, onClose, onSaved }: {
   kind: QuickKind; today: string; project?: string; onClose: () => void; onSaved?: () => void;
 }) {
+  const phone = usePhone();
+  const profile = useProfile();
+  // On phones money entries start with the keypad. The remaining fields follow on a second step.
+  const keypad = phone && entryKinds.includes(kind);
+  const [amount, setAmount] = useState("");
+  const [entering, setEntering] = useState(true);
+  const [source, setSource] = useState("");
+  const [transferType, setTransferType] = useState("account");
+  const [saved, setSaved] = useState(false);
   const [accountType, setAccountType] = useState("bank");
   const [provider, setProvider] = useState("");
   const [biller, setBiller] = useState("");
@@ -95,6 +156,11 @@ export function QuickForm({ kind, today, project, onClose, onSaved }: {
   const providers = useCollection<Provider, { custom: {type: string; name: string}[] }>(kind === "account" && accountType !== "cash" ?
     url("money/providers/", { type: accountType }) : null);
   const presets = useApi<{billers: Record<string, string[]>; recent: string[]}>(kind === "bill" ? url("money/presets/") : null);
+  const toGoal = kind === "transfer" && (transferType === "savings" || transferType === "project");
+  const goals = useCollection<Goal>(toGoal ? url("money/goals/", { kind: transferType === "project" ? "project" : "standard" }) : null);
+  const loans = useCollection<Loan>(kind === "transfer" && transferType === "loan" ? API + "money/loans/" : null);
+  const bills = useCollection<Occurrence>(kind === "transfer" && transferType === "bill" ?
+    url("money/occurrences/", { from: today, to: shiftDay(today, 35), arrears: "true" }) : null);
   const billers = presets.data?.billers ?? {};
   const names = [...new Set([...(biller ? billers[biller] ?? [] : Object.values(billers).flat()), ...(presets.data?.recent ?? [])])]
     .sort((a,b)=>a.localeCompare(b));
@@ -103,15 +169,34 @@ export function QuickForm({ kind, today, project, onClose, onSaved }: {
   const named = !["transfer", "budget", "bill"].includes(kind);
   const title = kind === "account" ? "Account name" : kind === "loan" ? "Person or institution" :
     kind === "task" || kind === "event" || kind === "project" ? "Title" : kind === "income" ? "Income source" : kind === "expense" ? "Payee" : "Name";
+  const openAccounts = (accounts.data?.results ?? []).filter((row) => !row.closed_on);
+  const from = openAccounts.find((row) => row.id === source) ?? openAccounts[0];
+  const money = (value: string) => cash(value, profile?.currency, profile?.privacy_mode);
+  const otherAccounts = accountsList.filter(account => account.value !== from?.id);
+  const targets = transferType === "account" ? otherAccounts : toGoal ?
+    (goals.data?.results ?? []).map(goal => ({ value: goal.id, label: goal.name, icon: goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : undefined })) : transferType === "loan" ?
+    (loans.data?.results ?? []).filter(loan => loan.direction === "i_owe" && Number(loan.remaining) > 0)
+      .map(loan => ({ value: loan.id, label: loan.counterparty + " · " + money(loan.remaining) })) :
+    (bills.data?.results ?? []).filter(bill => bill.kind !== "income" && bill.status === "open" && Number(bill.remaining) > 0)
+      .map(bill => ({ value: bill.id, label: bill.name + " · " + bill.due + " · " + money(bill.remaining) }));
+  if (saved) return <SavedScreen amount={money(amount)} label={toGoal ? "Savings recorded" : kind === "transfer" ? "Transfer recorded" : human(kind) + " saved"} onClose={onClose} />;
   return <Modal title={labels[kind]} onClose={onClose}>
-    <ErrorNote error={accounts.error ?? categories.error ?? providers.error ?? presets.error} />
+    {keypad && entering && (accounts.data && !from ? <Empty text="Add an account in Money first." /> : <>
+      <div className="numpad-account"><span>{kind === "income" ? "To" : "From"}</span><Select name="Account" options={accountsList} value={from?.id ?? ""} onChange={setSource} /></div>
+      <Numpad value={amount} onChange={setAmount} currency={profile?.currency ?? "ZMW"} note={from && <>Balance <strong>{money(from.balance)}</strong></>} />
+      <button type="button" className="button primary sheet-action" disabled={!from || !(Number(amount) > 0)} onClick={() => setEntering(false)}>Continue</button>
+    </>)}
+    <div hidden={keypad && entering}>
+    {keypad && <button type="button" className="amount-recap" aria-label="Change amount" onClick={() => setEntering(true)}><strong>{cash(amount || 0, profile?.currency)}</strong><small>{kind === "income" ? "To " : "From "}{from?.name}<ChevronRight size={14} /></small></button>}
+    <ErrorNote error={accounts.error ?? categories.error ?? providers.error ?? presets.error ?? goals.error ?? loans.error ?? bills.error} />
     <Form run={async (data, key) => {
       const [path, payload] = quickRequest(kind, data, today);
       await write(API + path, payload, { key });
       await refresh();
-    }} onSuccess={onSaved ?? onClose} submit={kind === "transfer" ? "Record transfer" : "Save"}>
+    }} onSuccess={keypad ? () => setSaved(true) : onSaved ?? onClose} submit={toGoal ? "Fund savings" : transferType === "loan" || transferType === "bill" ? "Record payment" : kind === "transfer" ? "Record transfer" : "Save"}>
       {named && <Field label={title} wide><input name="name"
         placeholder={kind === "account" ? "e.g. Everyday Bank" : undefined} maxLength={kind === "project" || kind === "task" ? 160 : 120} required /></Field>}
+      {(kind === "goal" || kind === "savings-project") && <GoalEmojiPicker />}
       {kind === "bill" && <>
         <Field label="Item type"><Select name="kind" options={opts(["bill", "rent", "subscription", "income"])} value={planKind}
           onChange={(value)=>{setPlanKind(value);setBiller("");setSelectedBiller("");}} /></Field>
@@ -128,21 +213,35 @@ export function QuickForm({ kind, today, project, onClose, onSaved }: {
           onChange={(value) => { setAccountType(value); setProvider(""); setProviderName(""); }} /></Field>
         {accountType === "bank" && <Field label="Subtype"><Select name="subtype" options={opts(["current", "savings", "other"])} placeholder="Choose subtype" /></Field>}
         {accountType !== "cash" && <>
-          <Field label="Provider" wide><Select name="provider" options={(providers.data?.results ?? []).map((row) => ({value: row.id, label: row.name}))}
-            value={provider} onChange={setProvider} placeholder="Other or no provider" /></Field>
+          {accountType !== "other" && <Field label="Provider" wide><Select name="provider"
+            options={(providers.data?.results ?? []).map(row=>({value:row.id,label:row.name,icon:<ProviderLogo providerKey={row.key}/>}))}
+            value={provider} onChange={setProvider} placeholder="Other or no provider" /></Field>}
           {!provider && <><Field label="Custom provider"><input name="custom_provider" maxLength={120} value={providerName} onChange={event=>setProviderName(event.target.value)} /></Field>
             {Boolean(providers.data?.custom?.length) && <Field label="Saved providers" wide><Select placeholder="Choose a saved provider" value={providerName} onChange={setProviderName}
               options={(providers.data?.custom??[]).map(item=>({value:item.name,label:item.name}))}/></Field>}</>}</>}
       </>}
-      {hasAccount && <AccountField accounts={accountsList} label={kind === "transfer" ? "From" : kind === "bill" ? "Funding account" : "Account"} required={kind !== "bill"} />}
-      {kind === "transfer" && <><AccountField accounts={accountsList} label="To" name="destination" /><Amount name="fee" label="Fee (optional)" required={false} /></>}
+      {keypad && <><input type="hidden" name="account" value={from?.id ?? ""} /><input type="hidden" name="amount" value={amount} /></>}
+      {hasAccount && !keypad && (kind === "transfer" ?
+        <Field label="From"><Select required name="account" options={accountsList} value={from?.id ?? ""} onChange={setSource}/></Field> :
+        <AccountField accounts={accountsList} label={kind === "bill" ? "Funding account" : "Account"} required={kind !== "bill"} />)}
+      {kind === "transfer" && <>
+        <Field label="Transfer to"><Select name="target_type" options={transferTypes} value={transferType} onChange={setTransferType}/></Field>
+        <Field label={transferType === "account" ? "To account" : transferTypes.find(type=>type.value===transferType)?.label ?? "Destination"}>
+          <Select key={transferType+":"+from?.id} required name="target" options={targets}
+            placeholder={targets.length ? "Choose destination" : "No destinations available"}/>
+        </Field>
+        {transferType === "account" && <Amount name="fee" label="Fee (optional)" required={false} />}
+        {toGoal && <Field label="Move to account (optional)" wide>
+          <Select key={from?.id} name="destination" options={otherAccounts} placeholder="Keep funds in the source account"/>
+        </Field>}
+      </>}
       {hasCategory && kind !== "category" && <Field label="Category"><Select name="category" options={categoriesList} placeholder="Choose category"
         required={kind === "expense" || kind === "budget" || (kind === "bill" && planKind !== "income")} /></Field>}
       {kind === "category" && <Field label="Parent category"><Select name="parent" options={categoryChoices(categories.data?.results.filter(row=>!row.parent))}
         placeholder="Top-level category" /></Field>}
-      {["loan", "expense", "income", "transfer", "bill", "account", "budget", "goal"].includes(kind) &&
+      {["loan", "expense", "income", "transfer", "bill", "account", "budget", "goal"].includes(kind) && !keypad &&
         <Amount label={kind === "account" ? "Opening balance" : kind === "loan" ? "Principal" : kind === "goal" ? "Target" : kind === "budget" ? "Limit" : "Amount"} defaultValue={kind === "account" ? "0.00" : undefined} signed={kind === "account"} />}
-      {!["event", "category"].includes(kind) && <DateField label={kind === "loan" || kind === "bill" || kind === "budget" ? "Start date" : kind === "account" ? "Opening date" : ["project", "task", "goal", "savings-project"].includes(kind) ? "Due date" : "Date"}
+      {!toGoal && !["event", "category"].includes(kind) && <DateField label={kind === "loan" || kind === "bill" || kind === "budget" ? "Start date" : kind === "account" ? "Opening date" : ["project", "task", "goal", "savings-project"].includes(kind) ? "Due date" : "Date"}
         defaultValue={kind === "budget" ? today.slice(0, 8) + "01" : kind === "savings-project" ? undefined : today} required={!["project", "task", "goal", "savings-project"].includes(kind)} />}
       {kind === "budget" && <><DateField name="due" label="End date" /><Field label="Alert percentage"><input name="alert_percent" defaultValue="80" type="number" min={1} max={100} /></Field><label className="check-field"><input type="checkbox" name="rollover" /> Roll over unused budget</label></>}
       {kind === "bill" && <><Field label="Repeat"><Select name="frequency" options={opts(FREQUENCIES)} defaultValue="monthly" /></Field>
@@ -164,7 +263,7 @@ export function QuickForm({ kind, today, project, onClose, onSaved }: {
       </>}
       {kind === "event" && <><Field label="Starts at"><input name="start_time" type="datetime-local" defaultValue={today + "T09:00"} required /></Field><Field label="Ends at"><input name="end_time" type="datetime-local" defaultValue={today + "T10:00"} required /></Field></>}
       {kind === "project" && <Field label="Description (optional)" wide><textarea name="description" rows={2} maxLength={4000} /></Field>}
-    </Form>
+    </Form></div>
   </Modal>;
 }
 

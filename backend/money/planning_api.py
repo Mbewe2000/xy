@@ -76,7 +76,7 @@ class GoalSerializer(ModelSerializer):
 
     class Meta:
         model = SavingsGoal
-        fields = ("id", "name", "kind", "target", "due", "progress")
+        fields = ("id", "name", "emoji", "kind", "target", "due", "progress")
 
     def validate(self, attrs):
         current = self.instance

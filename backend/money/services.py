@@ -74,6 +74,8 @@ def validate_post(user, account, date):
 
 def create_entry(user, account, date, amount, kind, **extras):
     validate_post(user, account, date)
+    if amount < ZERO and -amount > balance(account, today_for(user)):
+        raise ValidationError({"amount": "Insufficient account balance. This transaction would overdraw the account."})
     return Entry.objects.create(owner=user, account=account, date=date, amount=amount, kind=kind, **extras)
 
 
@@ -272,7 +274,7 @@ def safe_to_spend(user, account, day=None):
             EntryKind.REFUND,
         ],
     ).aggregate(total=Sum("amount", default=ZERO))["total"]
-    available = account_balance - committed - protected
+    available = ZERO if account.subtype == "savings" or account.closed_on else account_balance - committed - protected
     days = (end - day).days + 1
     return {
         "account_id": account.pk,

@@ -39,7 +39,7 @@ class PlanningTests(TestCase):
 
     def test_directory(self):
         self.assertEqual(Provider.objects.filter(type="bank").count(), 15)
-        self.assertEqual(Provider.objects.filter(type="deposit_institution").count(), 9)
+        self.assertEqual(Provider.objects.filter(type__in=["deposit_institution", "wallet"]).count(), 0)
         self.assertEqual(Provider.objects.filter(type="mobile_money").count(), 3)
         rows = self.client.get(MONEY + "providers/", {"type": "mobile_money", "q": "Zamtel Kwacha"})
         self.assertEqual(rows.data["results"][0]["name"], "Zamtel Money")
@@ -48,13 +48,13 @@ class PlanningTests(TestCase):
         Account.objects.create(
             owner=self.user,
             name="Personal",
-            type="wallet",
+            type="other",
             custom_provider="My Wallet",
             opening_date=self.day,
         )
-        query = {"type": "wallet", "q": "my wallet"}
+        query = {"type": "other", "q": "my wallet"}
         result = self.client.get(MONEY + "providers/", query)
-        self.assertEqual(result.json()["custom"], [{"name": "My Wallet", "type": "wallet"}])
+        self.assertEqual(result.json()["custom"], [{"name": "My Wallet", "type": "other"}])
         self.client.force_authenticate(make_user("provider-viewer"))
         self.assertEqual(self.client.get(MONEY + "providers/", query).json()["custom"], [])
 
@@ -93,6 +93,18 @@ class PlanningTests(TestCase):
         self.assertEqual(schedule.status_code, 201, schedule.data)
         result = self.client.get(MONEY + "schedules/subscription-matches/", {"name": "home internet"})
         self.assertEqual([row["id"] for row in result.json()["results"]], [schedule.data["id"]])
+
+    def test_goal_emoji_round_trips_through_the_api(self):
+        created = self.post(
+            "goals/", {"name": "Travel", "kind": "savings", "target": "500", "emoji": "✈️"}
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        path = MONEY + f"goals/{created.data['id']}/"
+        self.assertEqual(self.client.get(path).data["emoji"], "✈️")
+
+        updated = self.client.patch(path, {"emoji": ""}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(self.client.get(path).data["emoji"], "")
 
     def test_reserve_transfer_and_reverse(self):
         goal = self.post("goals/", {"name": "Repairs", "kind": "expense", "target": "500"})

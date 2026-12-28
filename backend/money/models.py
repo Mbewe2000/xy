@@ -32,8 +32,6 @@ class AccountType(models.TextChoices):
     CASH = "cash"
     BANK = "bank"
     MOBILE = "mobile_money"
-    WALLET = "wallet"
-    DEPOSIT = "deposit_institution"
     OTHER = "other"
 
 
@@ -231,6 +229,7 @@ class SavingsGoal(OwnedRecord):
         PROJECT = "project", "Savings project"
 
     name = models.CharField(max_length=120)
+    emoji = models.CharField(max_length=16, blank=True, default="")
     kind = models.CharField(max_length=16, choices=Kind)
     target = amount_field(default=ZERO, validators=[MinValueValidator(ZERO)])
     due = models.DateField(null=True, blank=True)

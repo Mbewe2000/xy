@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, LoaderCircle, X } from "lucide-react";
-import { cloneElement, isValidElement, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { cloneElement, Component, isValidElement, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, type Page } from "@/lib/api";
 
 export function Spinner() { return <LoaderCircle size={20} className="spinner" aria-label="Loading" />; }
@@ -16,14 +16,55 @@ export function Card({ children, title, aside, className = "" }: { children: Rea
 export function Heading({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</div>;
 }
-export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+const PHONE = "(max-width: 680px)";
+export function usePhone() {
+  return useSyncExternalStore((notify) => {
+    const query = matchMedia(PHONE);
+    query.addEventListener("change", notify);
+    return () => query.removeEventListener("change", notify);
+  }, () => matchMedia(PHONE).matches, () => false);
+}
+/** A centered dialog on wide screens and a bottom sheet on phones, where dragging the header down closes it. */
+export function Modal({ title, onClose, children, heading, wide = false }: { title: string; onClose: () => void; children: ReactNode; heading?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const drag = useRef<number | null>(null);
   const titleId = useId();
+  const phone = usePhone();
   useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close(); }, []);
-  return <dialog ref={ref} aria-labelledby={titleId} className={wide ? "wide" : ""} onCancel={(event)=>{event.stopPropagation();onClose();}}
+  function start(event: PointerEvent<HTMLElement>) {
+    if (!phone || (event.target as Element).closest("button,a")) return;
+    drag.current = event.clientY;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    ref.current!.style.transition = "none";
+  }
+  function move(event: PointerEvent) {
+    if (drag.current !== null) ref.current!.style.translate = "0 " + Math.max(0, event.clientY - drag.current) + "px";
+  }
+  function end(event: PointerEvent) {
+    if (drag.current === null) return;
+    const distance = event.type === "pointercancel" ? 0 : event.clientY - drag.current;
+    drag.current = null;
+    ref.current!.style.transition = "";
+    ref.current!.style.translate = "";
+    if (distance > 100) onClose();
+  }
+  return <dialog ref={ref} aria-labelledby={titleId} className={wide ? "wide" : ""} onCancel={(event)=>{event.preventDefault();event.stopPropagation();onClose();}}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="dialog-inner"><header className="dialog-header"><h2 id={titleId}>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={21} /></button></header>{children}</div>
+    <div className="dialog-inner"><header className="dialog-header" onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+      <h2 id={titleId} className={heading ? "sr-only" : ""}>{title}</h2>{heading}<button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={21} /></button></header>{children}</div>
   </dialog>;
+}
+/** Keeps a failure inside its own section, because every tab is mounted on the same page. */
+export class Boundary extends Component<{ path: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidUpdate(previous: { path: string }) {
+    if (this.state.failed && previous.path !== this.props.path) this.setState({ failed: false });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <><ErrorNote error={new Error("This section couldn’t be displayed.")} /><button className="button secondary" onClick={() => this.setState({ failed: false })}>Try again</button></>;
+  }
 }
 export function Field({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
   const id = useId();
@@ -33,8 +74,10 @@ export function Field({ label, children, wide = false }: { label: string; childr
   }
   return <label className={className}><span>{label}</span>{children}</label>;
 }
+type SelectOption = { value: string; label: string; icon?: ReactNode };
+
 export function Select({ options, name, placeholder, defaultValue, value, onChange, required, labelledBy, autoSelectSingle }: {
-  options: { value: string; label: string }[]; name?: string; placeholder?: string; defaultValue?: string;
+  options: SelectOption[]; name?: string; placeholder?: string; defaultValue?: string;
   value?: string; onChange?: (value: string) => void; required?: boolean; labelledBy?: string; autoSelectSingle?: boolean;
 }) {
   const id = useId();
@@ -45,11 +88,12 @@ export function Select({ options, name, placeholder, defaultValue, value, onChan
   const [active, setActive] = useState(0);
   const [invalid, setInvalid] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0, maxHeight: 0, columnCount: 1 });
-  const choices = placeholder ? [{value:"",label:placeholder}, ...options] : options;
+  const choices: SelectOption[] = placeholder ? [{value:"",label:placeholder}, ...options] : options;
   const selected = value ?? saved ?? (autoSelectSingle && options.length === 1 ? options[0].value : choices[0]?.value) ?? "";
   const count = choices.length;
   const index = Math.min(active, Math.max(0, count - 1));
-  const label = choices.find((option) => option.value === selected)?.label ?? placeholder ?? "Choose an option";
+  const current = choices.find(option=>option.value===selected);
+  const label = current?.label ?? placeholder ?? "Choose an option";
 
   useEffect(() => {
     if (!open || !trigger.current || !popup.current) return;
@@ -71,7 +115,7 @@ export function Select({ options, name, placeholder, defaultValue, value, onChan
         top: Math.max(8, Math.min(preferredTop, window.innerHeight - height - 8)),
       });
     }
-    function outside(event: PointerEvent) {
+    function outside(event: globalThis.PointerEvent) {
       if (!button.contains(event.target as Node) && !panel.contains(event.target as Node)) setOpen(false);
     }
     panel.showPopover();
@@ -138,12 +182,14 @@ export function Select({ options, name, placeholder, defaultValue, value, onChan
     <button ref={trigger} type="button" className="select-trigger" role="combobox" aria-expanded={open} aria-controls={id}
       aria-label={labelledBy ? undefined : placeholder ?? name ?? label} aria-labelledby={labelledBy}
       aria-activedescendant={open && count ? id + "-" + index : undefined} aria-invalid={invalid || undefined}
-      aria-required={required || undefined} onClick={() => open ? setOpen(false) : show()}><span>{label}</span><ChevronDown size={15}/></button>
+      aria-required={required || undefined} onClick={() => open ? setOpen(false) : show()}>
+      <span className="select-option-label">{current?.icon}<span>{label}</span></span><ChevronDown size={15}/>
+    </button>
     <div ref={popup} popover="manual" className="select-popup" style={{top:position.top,left:position.left,width:position.width,maxHeight:position.maxHeight}}>
       <div role="listbox" id={id} style={{columnCount:position.columnCount}} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : "Options"}>
         {choices.map((option, offset) => <button type="button" role="option" tabIndex={-1} key={option.value} id={id + "-" + offset}
           aria-selected={option.value === selected} data-active={offset === index} onMouseDown={(event) => event.preventDefault()}
-          onClick={() => choose(option.value)}><span>{option.label}</span>{option.value === selected && <Check size={15}/>}</button>)}
+          onClick={() => choose(option.value)}><span className="select-option-label">{option.icon}<span>{option.label}</span></span>{option.value === selected && <Check size={15}/>}</button>)}
         {!count && <Empty text="No options available."/>}
       </div>
     </div>
@@ -177,9 +223,14 @@ export function Form({ children, run, submit = "Save", onSuccess }: {
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    key.current ??= crypto.randomUUID();
     setState({ busy: true });
-    try { await run(data, key.current); key.current = null; setState({ busy: false }); onSuccess?.(); }
+    try {
+      key.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+      await run(data, key.current);
+      key.current = null;
+      setState({ busy: false });
+      onSuccess?.();
+    }
     catch (error) {
       if (error instanceof ApiError && error.status < 500) key.current = null;
       setState({ busy: false, error });

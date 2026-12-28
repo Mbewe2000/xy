@@ -32,6 +32,7 @@ class ProviderSerializer(ModelSerializer):
 
 class AccountSerializer(ModelSerializer):
     balance = serializers.SerializerMethodField()
+    provider_key = serializers.CharField(source="provider.key", read_only=True, default=None)
 
     class Meta:
         model = Account
@@ -40,6 +41,7 @@ class AccountSerializer(ModelSerializer):
             "name",
             "type",
             "provider",
+            "provider_key",
             "custom_provider",
             "subtype",
             "opening_date",

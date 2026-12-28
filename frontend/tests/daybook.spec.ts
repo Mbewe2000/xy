@@ -17,7 +17,7 @@ test("seeded dashboard and planner API routes work over the frontend origin", as
   await page.screenshot({path:"output/daybook-signin.png",fullPage:true});
   await signInWithSeededUser(page);
   await expect(page.getByText("Safe to Spend", {exact:true})).toBeVisible();
-  await expect(page.getByText("Review the month's budget", { exact: true })).toBeVisible();
+  await expect(page.locator(".panel:not([hidden])").getByText("Review the month's budget", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading",{name:"Upcoming payments"})).toBeVisible();
   await page.getByRole("button",{name:"View Safe to Spend breakdown"}).click();
   await expect(page.getByRole("dialog").getByText("Posted balance")).toBeVisible();
@@ -42,7 +42,7 @@ test("seeded dashboard and planner API routes work over the frontend origin", as
   }));
   for(const path of ["/money","/money/transactions","/money/bills","/money/loans","/money/budgets","/money/goals","/tasks","/tasks/projects","/tasks/savings-projects","/calendar","/reports","/settings","/settings?tab=reports"]){
     await page.goto(path);
-    await expect(page.locator("main h1"),path).toBeVisible();
+    await expect(page.locator("main h1:visible"),path).toBeVisible();
     await expect(page.getByText(/Request failed|server is unavailable/),path).toHaveCount(0);
   }
   await page.goto("/reports");
@@ -62,16 +62,16 @@ test("seeded dashboard and planner API routes work over the frontend origin", as
   await expect(page.getByRole("button",{name:"Download transactions CSV"})).toBeVisible();
 });
 
-test("mobile dashboard has no horizontal overflow and opens navigation", async ({page}) => {
+test("mobile dashboard has no horizontal overflow and shows the dock", async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await signInWithSeededUser(page);
-  await expect(page.getByRole("navigation",{name:"Mobile navigation"})).toBeVisible();
+  await expect(page.getByRole("navigation",{name:"Main navigation"})).toBeVisible();
   await expect(page.getByRole("button",{name:"View Safe to Spend breakdown"})).toBeVisible();
   const overflow = await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth);
   expect(overflow).toBe(false);
   await page.screenshot({path:"output/daybook-mobile.png",fullPage:true});
-  await page.getByRole("button",{name:"Open navigation"}).click();
-  await expect(page.getByRole("navigation",{name:"Main navigation"}).getByRole("link",{name:"Tasks & projects"})).toBeVisible();
+  await page.getByRole("link",{name:"Open your projects"}).click();
+  await expect(page.getByRole("heading",{level:1,name:"Tasks & projects"})).toBeVisible();
 });
 
 test("account, expense, project and task can be created through forms", async ({page}) => {
@@ -93,7 +93,8 @@ test("account, expense, project and task can be created through forms", async ({
     await form.getByRole("button",{name:"Save",exact:true}).click();
     await expect(form).toHaveCount(0,{timeout:110000});
   }
-  await page.getByRole("button",{name:"Add expense",exact:true}).click();
+  await page.getByRole("button",{name:"Add new",exact:true}).click();
+  await page.getByRole("button",{name:"Expense",exact:true}).click();
   await form.getByLabel("Payee").fill("Browser groceries");
   await expect(form.getByRole("combobox",{name:"Account",exact:true})).toContainText("Browser wallet");
   await form.getByRole("combobox", { name:"Account", exact:true }).click();
@@ -104,7 +105,7 @@ test("account, expense, project and task can be created through forms", async ({
   await form.getByRole("button",{name:"Save",exact:true}).click();
   await expect(form).toHaveCount(0,{timeout:110000});
   await expect(page.getByText("K 12.50").first()).toBeVisible();
-  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("link",{name:"Tasks & projects"}).click();
+  await page.getByRole("link",{name:"Open your projects"}).click();
   await page.getByRole("navigation",{name:"Tasks and projects sections"}).getByRole("link",{name:"Projects",exact:true}).click();
   await page.getByRole("button",{name:"New project"}).click();
   await form.getByLabel("Title").fill("Browser project");

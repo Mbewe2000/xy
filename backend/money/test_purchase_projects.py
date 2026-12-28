@@ -98,3 +98,33 @@ class PurchaseProjectTests(TestCase):
         self.assertEqual(self.account.closed_on, self.day)
         self.assertEqual(self.client.delete(path).status_code, 204)
         self.assertIsNotNone(self.client.get(path).json()["voided_at"])
+
+    def test_purchase_category_is_assigned_without_a_category_field(self):
+        purchase = self.post(f"purchase-items/{self.item}/purchase/", {"account": self.account.pk})
+        self.assertEqual(purchase.status_code, 200, purchase.data)
+        entry = Entry.objects.select_related("category").get(pk=purchase.json()["entry"])
+        self.assertEqual(entry.category.name, "Saving projects")
+        self.assertEqual(entry.category.owner_id, self.user.pk)
+
+    def test_linked_purchase_gets_the_project_category(self):
+        expense = self.post("transactions/", {"kind": "expense", "account": self.account.pk,
+                           "amount": "100", "date": self.day})
+        purchase = self.post(f"purchase-items/{self.item}/purchase/", {"entry": expense.json()["id"]})
+        self.assertEqual(purchase.status_code, 200, purchase.data)
+        self.assertEqual(Entry.objects.get(pk=expense.json()["id"]).category.name, "Saving projects")
+        self.assertEqual(Entry.objects.filter(owner=self.user).count(), 1)
+
+    def test_purchase_cannot_overdraw_the_payment_account(self):
+        purchase = self.post(f"purchase-items/{self.item}/purchase/", {"account": self.account.pk, "amount": "701"})
+        self.assertEqual(purchase.status_code, 400, purchase.data)
+        self.assertFalse(Entry.objects.filter(owner=self.user).exists())
+        self.assertFalse(self.client.get(MONEY + f"purchase-items/{self.item}/").json()["purchased"])
+
+    def test_savings_account_has_no_safe_to_spend(self):
+        self.account.subtype = "savings"
+        self.account.save(update_fields=["subtype"])
+        result = self.estimate()
+        self.assertEqual(result["balance"], "700.00")
+        self.assertEqual(result["available"], "0.00")
+        self.assertEqual(result["daily_amount"], "0.00")
+        self.assertIsNone(self.client.get("/api/v1/today/").json()["safe_to_spend"])

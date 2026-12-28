@@ -117,7 +117,7 @@ class ProviderView(viewsets.ReadOnlyModelViewSet):
 
 
 class AccountView(FinancialView):
-    queryset = Account.objects.all()
+    queryset = Account.objects.select_related("provider")
     serializer_class = dto.AccountSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
