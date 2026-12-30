@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CircleCheck, Layers3, LockKeyhole, Wallet } from "lucide-react";
+import { CalendarDays, CircleCheck, Layers, Lock, Wallet } from "./icons";
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,7 +10,7 @@ import { Field, Form, str } from "./ui";
 type Flow = "login" | "signup" | "forgot" | "verify" | "reset" | "mfa";
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark"><Layers3 size={21} strokeWidth={2.4} /></span><span>daybook<span className="brand-dot">.</span></span></div>;
+  return <div className="brand"><span className="brand-mark"><Layers size={21} /></span><span>daybook<span className="brand-dot">.</span></span></div>;
 }
 
 function nextFlow(error: ApiError): Flow | null {
@@ -85,7 +85,7 @@ export function AuthScreen({ initialFlow, routeKey, onAuthenticated }: {
     <section className="auth-main">
       <Link href="/" aria-label="Daybook home"><Brand /></Link>
       <div className="auth-form">
-        <div className="auth-icon"><LockKeyhole size={22} /></div>
+        <div className="auth-icon"><Lock size={22} /></div>
         <h1>{title}</h1><p className="muted">{copy}</p>
         {notice && <p className="notice" role="status">{notice}</p>}
         <Form key={flow} run={submit} submit={{ login: "Sign in", signup: "Create account", forgot: "Send reset link", verify: "Verify email", reset: "Update password", mfa: "Verify code" }[flow]}>

@@ -16,7 +16,7 @@ export interface Entry extends RecordId {
 export interface Commitment extends RecordId { type: "loan" | "occurrence"; label: string; account_id: string | null; due: string; amount: string }
 export interface CalendarItem extends RecordId {
   type: "loan" | "occurrence" | "event" | "project" | "task"; label: string; due: string;
-  amount?: string; original_due?: string; project_id?: string; completed_at?: string | null; starts_at?: string;
+  amount?: string; account_id?: string | null; original_due?: string; project_id?: string; completed_at?: string | null; starts_at?: string;
 }
 export interface Deduction extends RecordId { type: "loan" | "occurrence"; label: string; due: string; amount: string; }
 export interface SafeToSpend {

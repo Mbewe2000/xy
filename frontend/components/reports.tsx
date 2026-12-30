@@ -1,12 +1,16 @@
 "use client";
 
-import { ArrowUpRight, CalendarRange, Coins, ListTodo, Wallet } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CreditCard, FileChart, ListTodo, Receipt, SavingsGoal, Wallet } from "./icons";
 import { type CSSProperties, type MouseEvent, useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
-import { AppLink } from "@/lib/navigation";
-import { cash, niceDay, shiftDay } from "@/lib/format";
+import { AppLink, usePlaceParam } from "@/lib/navigation";
+import { cash, monthRange, niceDay, shiftDay } from "@/lib/format";
 import type { CashFlow, Commitment, Profile, Task } from "@/lib/types";
 import { SpendingChart } from "./dashboard";
+import { Transactions } from "./money";
+import { MenuRow, MonthPicker, ScreenHeader } from "./mobile";
+import { MoneyIcon } from "./money-icon";
+import type { QuickKind } from "./forms";
 import { Card, Empty, ErrorNote, Field, Form, Select, Spinner } from "./ui";
 
 type BudgetRow = { id:string; label:string; spent:string; allocated:string; remaining:string };
@@ -32,12 +36,54 @@ const views = [["expenses","Expenses"],["income","Income"],["overview","Overview
 type ChartView = typeof views[number][0];
 type ChartSlice = {key:string;label:string;color:string;amount:number};
 
-export function Reports({profile,today}:{profile:Profile;today:string}) {
+type ReportProps = { profile: Profile; today: string; open: (kind: QuickKind) => void };
+const reportLinks = [
+  ["/reports", "Overview"],
+  ["/reports/transactions", "Transactions"],
+  ["/reports/budgets", "Budgets"],
+];
+
+export function Reports({ section, ...props }: ReportProps & { section?: string }) {
+  const account = usePlaceParam("account");
+  const kind = usePlaceParam("kind");
+  if (section === "details") return <div className="mobile-screen">
+    <ScreenHeader title="Detailed reports" back={["/reports", "Analytics"]}/>
+    <DetailedReports profile={props.profile} today={props.today}/>
+  </div>;
+
+  const path = section ? "/reports/" + section : "/reports";
+  return <div className="mobile-screen analytics-screen">
+    <ScreenHeader title="Analytics">
+      <AppLink className="header-action" href="/reports/details" aria-label="Detailed reports" title="Detailed reports"><FileChart size={20}/></AppLink>
+    </ScreenHeader>
+    <nav className="segments" aria-label="Analytics views">
+      {reportLinks.map(([href, label]) => <AppLink key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</AppLink>)}
+    </nav>
+    {section === "transactions" ? <>
+      {account && <AppLink className="inline-link" href={"/settings/accounts?account=" + account}>Account details <ChevronRight size={16}/></AppLink>}
+      <Transactions key={[account,kind].join("/")} {...props}/>
+    </> : section === "budgets" ? <BudgetOverview {...props}/> : <MonthOverview {...props}/>}
+  </div>;
+}
+
+function BudgetOverview({profile, today, open}: ReportProps) {
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const budgets = useApi<{series:BudgetRow[]}>(url("reports/budget-actual/", monthRange(month)));
+  return <>
+    <div className="budget-period">
+      <MonthPicker value={month} onChange={setMonth}/>
+      <button className="button primary" onClick={()=>open("budget")}>New budget</button>
+    </div>
+    <ErrorNote error={budgets.error}/>
+    {budgets.isPending ? <Spinner/> : budgets.data && <BudgetReport rows={budgets.data.series}
+      format={amount => cash(amount,profile.currency,profile.privacy_mode)}/>}
+    <div className="menu-group"><MenuRow href="/settings/budgets" label="Manage budgets & categories" icon={<Wallet/>}/></div>
+  </>;
+}
+
+function MonthOverview({profile,today,open}: ReportProps) {
   const [view,setView] = useState<ChartView>("expenses");
-  const from = today.slice(0,8) + "01";
-  const next = new Date(from + "T12:00:00Z");
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  const end = shiftDay(next.toISOString().slice(0,10), -1);
+  const { from, to: end } = monthRange(today.slice(0,7));
   const flow = useApi<CashFlow>(url("reports/cash-flow/", { from, to:today }));
   const budgets = useApi<{series:BudgetRow[]}>(url("reports/budget-actual/", { from, to:end }));
   const upcoming = useApi<{items:Commitment[]}>(url("reports/upcoming/", { from:today, to:end }));
@@ -48,25 +94,22 @@ export function Reports({profile,today}:{profile:Profile;today:string}) {
   const savingsRows = savings.data?.series;
 
   return <>
-    <div className="section-label"><h2>{niceDay(from,{month:"long",year:"numeric"})}</h2>
-      <AppLink href="/settings?tab=reports" className="inline-link">Detailed reports <ArrowUpRight size={15}/></AppLink></div>
-    <Card title="Cash flow" className="month-report" aside={<span className="muted">Month to date</span>}>
+    <Card title="Cash flow" className="month-report" aside={<span className="muted">{niceDay(from,{month:"long",year:"numeric"})}</span>}>
       <div className="cash-flow-filters" role="group" aria-label="Cash flow view">
         {views.map(([value,label])=><button type="button" key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{label}</button>)}
       </div>
       <ErrorNote error={flow.error}/>{flow.isPending ? <Spinner/> : flow.data && <MonthlyCashFlow key={view} flow={flow.data} view={view} format={format}/>}
     </Card>
-    <Card title="Plans this month" className="stacked">
+    <section className="menu-group plan-summary">
       <ErrorNote error={budgets.error ?? upcoming.error ?? savings.error}/>
-      <div className="month-details">
-        <div><Coins size={18}/><span>Budget remaining</span><strong>{budgetRows ? format(budgetRows.reduce((sum,row)=>sum+Number(row.remaining),0)) : "—"}</strong>
-          <small>{budgetRows ? budgetRows.length+" active budgets" : "Monthly budgets"}</small></div>
-        <div><CalendarRange size={18}/><span>Upcoming payments</span><strong>{upcomingRows ? format(upcomingRows.reduce((sum,row)=>sum+Math.max(0,-Number(row.amount)),0)) : "—"}</strong>
-          <small>{upcomingRows ? upcomingRows.filter(row=>Number(row.amount)<0).length+" due this month" : "Remaining this month"}</small></div>
-        <div><Wallet size={18}/><span>Set aside</span><strong>{savingsRows ? format(savingsRows.reduce((sum,row)=>sum+Number(row.funded),0)) : "—"}</strong>
-          <small>{savingsRows ? savingsRows.length+" savings plans" : "Savings plans"}</small></div>
-      </div>
-    </Card>
+      <MenuRow href="/reports/budgets" icon={<Wallet/>} label="Budget remaining"
+        value={budgetRows ? format(budgetRows.reduce((sum,row)=>sum+Number(row.remaining),0)) : "—"}/>
+      <MenuRow href="/settings/bills" icon={<Receipt/>} label="Upcoming payments"
+        value={upcomingRows ? format(upcomingRows.reduce((sum,row)=>sum+Math.max(0,-Number(row.amount)),0)) : "—"}/>
+      <MenuRow href="/settings/goals" icon={<SavingsGoal/>} label="Set aside"
+        value={savingsRows ? format(savingsRows.reduce((sum,row)=>sum+Number(row.funded),0)) : "—"}/>
+    </section>
+    <Transactions profile={profile} today={today} open={open} preview/>
   </>;
 }
 
@@ -110,7 +153,7 @@ function MonthlyCashFlow({flow,view,format}:{flow:CashFlow;view:ChartView;format
       onClick={event=>{ const key=point(event);setSelection(selection===key?undefined:key); }}>
       <div className="donut-center"><span>{current?.label ?? summary.label}</span>
         <strong>{format(current?.amount ?? summary.amount)}</strong>
-        <small>{current && total ? Math.round(Math.abs(current.amount)/total*100)+"% of "+summary.share : total ? "Select a category to explore" : "No activity this month"}</small></div>
+        <small>{current && total ? Math.round(Math.abs(current.amount)/total*100)+"% of "+summary.share : total ? "Month to date" : "No activity this month"}</small></div>
     </div>
     <div className="cash-legend" role="group" aria-label={summary.legend}>
       <button className="cash-slice net-slice" aria-pressed={!selection} onClick={()=>{setSelection(undefined);setHover(undefined);}}>
@@ -141,8 +184,8 @@ export function DetailedReports({profile,today}:{profile:Profile;today:string}) 
   const review=useApi<Review>(tab==="review"?API+"reviews/"+period+"/":null);
   const formatter=(value:string|number)=>cash(value,profile.currency,profile.privacy_mode);
   const current=({ "cash-flow":flow,"budget-actual":budgets,savings,upcoming,tasks,review })[tab];
-  return <><h2 className="section-title">Detailed reports</h2>
-    <div className="tabs" role="group" aria-label="Reports">{tabs.map(([key,label])=><button key={key} aria-pressed={key===tab} onClick={()=>setTab(key)}>{label}</button>)}</div>
+  return <>
+    <Field label="Report"><Select options={tabs.map(([value,label])=>({value,label}))} value={tab} onChange={setTab}/></Field>
     <div className="toolbar filters">
       {tab==="review"?<Select options={[{value:"weekly",label:"Weekly review"},{value:"monthly",label:"Monthly review"}]} value={period} onChange={setPeriod}/>:
         <><Field label="From"><input type="date" value={from} max={to||undefined} onChange={(e)=>setFrom(e.target.value)}/></Field>
@@ -150,14 +193,14 @@ export function DetailedReports({profile,today}:{profile:Profile;today:string}) 
     </div>
     <ErrorNote error={current?.error}/>{invalid&&tab!=="review"?<Empty text="Choose a valid date range."/>:current?.isPending?<Spinner/>:null}
     {tab==="cash-flow"&&flow.data&&<><div className="tile-grid">
-      {([["Earned income",flow.data.totals.earned_income],["Expenses",flow.data.totals.expenses],["Net cash flow",flow.data.totals.net_change]]).map(([label,value])=><Card key={label} title={label} aside={<span className="tile-icon small tint-0"><Coins size={18}/></span>}><p className="metric">{formatter(value)}</p></Card>)}
+      {([["Earned income",flow.data.totals.earned_income],["Expenses",flow.data.totals.expenses],["Net cash flow",flow.data.totals.net_change]]).map(([label,value])=><Card key={label} title={label} aside={<CreditCard size={18}/>}><p className="metric">{formatter(value)}</p></Card>)}
     </div><Card title="Daily expenses" className="stacked"><SpendingChart days={flow.data.series.length?flow.data.series.slice(-10).map((row)=>row.date):Array.from({length:7},(_,i)=>shiftDay(to,i-6))}
       values={Object.fromEntries(flow.data.series.map((row)=>[row.date,Number(row.expenses)]))} formatter={formatter}/></Card>
       <Card title="Cash flow details" className="stacked">{[["Refunds",flow.data.totals.refunds],["Loan movements",flow.data.totals.loan_movements],["Adjustments",flow.data.totals.adjustments]].map(([label,value])=><div className="detail-line" key={label}><span>{label}</span><strong>{formatter(value)}</strong></div>)}</Card></>}
     {tab==="budget-actual"&&budgets.data&&<BudgetReport rows={budgets.data.series} format={formatter}/>}
     {tab==="savings"&&savings.data&&<Card title="Savings progress">{savings.data.series.length?savings.data.series.map((goal)=><div className="budget-row" key={goal.id}><div className="row between"><strong>{goal.label}</strong><span>{formatter(goal.funded)} / {formatter(goal.target)}</span></div>
       <progress value={Math.min(Number(goal.target),Number(goal.funded))} max={Math.max(1,Number(goal.target))} aria-label={goal.label+" funded"}/><small>{formatter(goal.per_month)} per month to target</small></div>):<Empty text="No savings goals yet."/>}</Card>}
-    {tab==="upcoming"&&upcoming.data&&<Card title="Upcoming cash movements">{upcoming.data.items.length?upcoming.data.items.map((item)=><div className="record-row" key={item.id}><span className="tile-icon small tint-1"><CalendarRange size={17}/></span>
+    {tab==="upcoming"&&upcoming.data&&<Card title="Upcoming cash movements">{upcoming.data.items.length?upcoming.data.items.map((item)=><div className="record-row" key={item.id}><MoneyIcon name={item.label} kind={item.type}/>
       <div className="row-label"><strong>{item.label}</strong><small>{niceDay(item.due)}</small></div><strong>{formatter(item.amount)}</strong></div>):<Empty text="Nothing scheduled in this range."/>}</Card>}
     {tab==="tasks"&&tasks.data&&<TaskReport rows={tasks.data}/>}
     {tab==="review"&&review.data&&<><Card title={niceDay(review.data.from)+"–"+niceDay(review.data.to)}>
@@ -165,15 +208,15 @@ export function DetailedReports({profile,today}:{profile:Profile;today:string}) 
         ["Net cash flow",review.data.cash_flow.totals.net_change]].map(([label,value])=><div key={label} className="detail-line"><span>{label}</span><strong>{formatter(value)}</strong></div>)}
       {!Array.isArray(review.data.savings) && review.data.savings.series.map(goal=><div className="detail-line" key={goal.id}><span>{goal.label}</span><strong>{formatter(goal.funded)} / {formatter(goal.target)}</strong></div>)}
     </Card><div className="detail-grid stacked"><BudgetReport rows={review.data.budgets.series} format={formatter}/><TaskReport rows={review.data.tasks}/></div>
-      <Card className="stacked" title="Next week’s priorities" aside={<span className="tile-icon small tint-0"><ArrowUpRight size={17}/></span>}><ReviewPriorities key={review.data.to} date={shiftDay(review.data.to,1)} selected={review.data.next_priorities}/></Card></>}
+      <Card className="stacked" title="Next week’s priorities" aside={<ArrowUpRight size={17}/>}><ReviewPriorities key={review.data.to} date={shiftDay(review.data.to,1)} selected={review.data.next_priorities}/></Card></>}
   </>;
 }
 function BudgetReport({rows,format}:{rows:BudgetRow[];format:(value:string)=>string}) {
-  return <Card title="Budget vs. actual">{rows.length?rows.map((row)=><div className="budget-row" key={row.id}><div className="row between"><strong>{row.label}</strong><span>{format(row.spent)} / {format(row.allocated)}</span></div>
-    <progress value={Math.max(0,Math.min(Number(row.spent),Number(row.allocated)))} max={Number(row.allocated)} aria-label={row.label+" spending"}/><small>{format(row.remaining)} remaining</small></div>):<Empty text="No budgets in this range."/>}</Card>;
+  return <Card title="Budget vs. actual">{rows.length?rows.map((row)=><div className="budget-row" key={row.id}><div className="row"><MoneyIcon name={row.label}/><strong className="row-label">{row.label}</strong><span>{format(row.spent)} / {format(row.allocated)}</span></div>
+    <progress value={Math.max(0,Math.min(Number(row.spent),Number(row.allocated)))} max={Math.max(1,Number(row.allocated))} aria-label={row.label+" spending"}/><small>{format(row.remaining)} remaining</small></div>):<Empty text="No budgets in this range."/>}</Card>;
 }
 function TaskReport({rows}:{rows:TaskRows}) {
-  return <Card title="Task review" aside={<span className="tile-icon small tint-2"><ListTodo size={17}/></span>}>
+  return <Card title="Task review" aside={<ListTodo size={17}/>}>
     <details open><summary>Open ({rows.open.length})</summary>
       {rows.open.map((row,i)=><div className="detail-line" key={row.id+i}><AppLink href={"/tasks?focus="+row.id}>{row.label}</AppLink><small>{row.due?niceDay(row.due):"No due date"}</small></div>)}
     </details>
@@ -191,7 +234,7 @@ function ReviewPriorities({date,selected}:{date:string;selected:string[]}) {
   const refresh=useRefresh();
   const [ids,setIds]=useState(selected);
   return <Form submit="Save next week’s priorities" run={async()=>{await write(API+"priorities/",{date,period:"weekly",tasks:ids},{method:"PUT"});await refresh();}}>
-    {(tasks.data?.results??[]).filter((task)=>!task.completed_at).slice(0,20).map((task)=><label key={task.id} className="check-field"><input type="checkbox" checked={ids.includes(task.id)} disabled={ids.length>=3&&!ids.includes(task.id)}
+    {(tasks.data?.results??[]).filter((task)=>!task.completed_at).slice(0,20).map((task)=><label key={task.id} className="check-field"><input type="checkbox" role="switch" checked={ids.includes(task.id)} disabled={ids.length>=3&&!ids.includes(task.id)}
       onChange={(event)=>setIds(event.target.checked?[...ids,task.id]:ids.filter((id)=>id!==task.id))}/>{task.title}</label>)}
   </Form>;
 }

@@ -1,33 +1,87 @@
 "use client";
 
-import { ArrowDownToLine, ChevronLeft, Code2, FileUp, LogOut, Shield, UserRound } from "lucide-react";
+import {
+  ArrowDownToLine, ChartPie, Code, FileUp, Loan, History, Landmark, ListTodo,
+  LogOut, SavingsGoal, Receipt as ReceiptIcon, Shield, Sliders, Person, Wallet,
+} from "./icons";
 import { useState } from "react";
 import { API, AUTH, ApiError, download, type Page, read, url, useApi, useRefresh, write } from "@/lib/api";
-import { AppLink, usePlaceParam } from "@/lib/navigation";
+import { usePlaceParam } from "@/lib/navigation";
 import { cash, human, niceDay } from "@/lib/format";
 import type { ImportBatch, Profile, Receipt } from "@/lib/types";
-import { AccountField, accountChoices, useAccounts } from "./forms";
+import { AccountField, accountChoices, type QuickKind, useAccounts } from "./forms";
 import { DetailedReports } from "./reports";
-import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, Pager, Select, Spinner, Status, str } from "./ui";
+import { FinanceSettings, financeSections } from "./money";
+import { MenuRow, ScreenHeader } from "./mobile";
+import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Modal, Pager, Select, Spinner, Status, str } from "./ui";
 
 type Envelope<T>={data:T;meta?:Record<string,string>};
 type Session = {id:number;user_agent:string;ip:string;is_current:boolean;created_at:number};
 type EmailIdentity = {email:string;verified:boolean;primary:boolean};
 type Authenticator={type:string;created_at:number;last_used_at:number|null;codes?:string[]};
 
-export function AccountSettings({profile,today,onSignOut}:{profile:Profile;today:string;onSignOut:()=>Promise<void>}) {
-  const tab=usePlaceParam("tab")??"profile";
-  const refresh=useRefresh();
-  return <><AppLink href="/" className="inline-link back-link"><ChevronLeft size={16}/>Home</AppLink>
-    <Heading title="Settings" description="Manage your preferences, security, and data."><Action run={onSignOut}><LogOut size={16}/>Sign out</Action></Heading>
-    <div className="sheet"><nav className="tabs" aria-label="Settings sections">
-      {[["profile","Profile"],["security","Security"],["reports","Detailed reports"],["data","Data & downloads"],["api","API tools"]].map(([value,label])=>
-        <AppLink inPlace href={value==="profile"?"/settings":"/settings?tab="+value} aria-current={tab===value?"page":undefined} key={value}>{label}</AppLink>)}
-    </nav>
-    {tab==="profile"&&<Card title="Your preferences" aside={<span className="tile-icon small tint-0"><UserRound size={18}/></span>}>
-      <Form submit="Save preferences" run={async(data)=>{
+const moneySymbols = {
+  accounts: Landmark,
+  bills: ReceiptIcon,
+  loans: Loan,
+  goals: SavingsGoal,
+  budgets: Wallet,
+};
+
+const preferences = [
+  { key: "profile", title: "Preferences", icon: Sliders },
+  { key: "security", title: "Password & security", icon: Shield },
+  { key: "data", title: "Data & downloads", icon: ArrowDownToLine },
+  { key: "api", title: "API tools", icon: Code },
+];
+
+type SettingsProps = {
+  profile: Profile; today: string; section?: string; open: (kind: QuickKind) => void; onSignOut: () => Promise<void>;
+};
+
+const settingsGroups = [
+  { title: "Money", links: financeSections.map(({ key, title }) => ({ href: "/settings/" + key, title, icon: moneySymbols[key] })) },
+  { title: "Planning & history", links: [
+    { href: "/tasks", title: "Tasks & projects", icon: ListTodo },
+    { href: "/reports/transactions", title: "Transaction history", icon: History },
+    { href: "/reports/details", title: "Detailed reports", icon: ChartPie },
+  ] },
+  { title: "App & privacy", links: preferences.map(({ key, ...item }) => ({ href: "/settings/" + key, ...item })) },
+];
+
+function SettingsMenu({ onSignOut }: Pick<SettingsProps, "onSignOut">) {
+  return <div className="mobile-screen settings-menu">
+    <ScreenHeader title="Settings"/>
+    {settingsGroups.map(group => (
+      <section key={group.title}>
+        <h2 className="group-title">{group.title}</h2>
+        <nav className="menu-group" aria-label={group.title}>
+          {group.links.map(({ href, title, icon: Icon }) => (
+            <MenuRow key={href} href={href} label={title} icon={<Icon size={18}/>}/>
+          ))}
+        </nav>
+      </section>
+    ))}
+    <Action className="button sign-out" run={onSignOut}><LogOut size={16} aria-hidden="true"/>Sign out</Action>
+  </div>;
+}
+
+export function AccountSettings({profile, today, section, open, onSignOut}: SettingsProps) {
+  const legacy = usePlaceParam("tab");
+  const tab = section ?? legacy;
+  const refresh = useRefresh();
+  const [saved, setSaved] = useState(false);
+  const finance = financeSections.find(item => item.key === tab);
+  const title = tab === "reports" ? "Detailed reports" : preferences.find(item => item.key === tab)?.title;
+  if (finance) return <FinanceSettings section={finance} profile={profile} today={today} open={open}/>;
+  if (!title) return <SettingsMenu onSignOut={onSignOut}/>;
+  return <div className="mobile-screen settings-detail" onChange={() => setSaved(false)}>
+    <ScreenHeader title={title} back={["/settings", "Settings"]}/>
+    {tab==="profile"&&<Card title="Profile & display" aside={<Person size={18}/>}>
+      <p className="form-intro muted">{profile.username} · {profile.email}</p>
+      <Form submit="Save preferences" onSuccess={()=>setSaved(true)} run={async(data)=>{
         await write(API+"me/",{first_name:str(data,"first_name"),last_name:str(data,"last_name"),timezone:str(data,"timezone"),
-          currency:str(data,"currency"),theme:str(data,"theme"),week_start:Number(str(data,"week_start")),cycle_start:Number(str(data,"cycle_start")),
+          currency:str(data,"currency"),week_start:Number(str(data,"week_start")),cycle_start:Number(str(data,"cycle_start")),
           privacy_mode:data.has("privacy_mode"),reminders_enabled:data.has("reminders_enabled")},{method:"PATCH"});
         await refresh();
       }}>
@@ -35,18 +89,18 @@ export function AccountSettings({profile,today,onSignOut}:{profile:Profile;today
         <Field label="Last name"><input name="last_name" defaultValue={profile.last_name}/></Field>
         <Field label="Timezone"><input name="timezone" defaultValue={profile.timezone} required/></Field>
         <Field label="Currency"><Select name="currency" defaultValue={profile.currency} options={["ZMW","USD","EUR","GBP","ZAR"].map((value)=>({value,label:value}))}/></Field>
-        <Field label="Theme"><Select name="theme" defaultValue={profile.theme} options={["system","light","dark"].map((value)=>({value,label:human(value)}))}/></Field>
         <Field label="Start day of week"><Select name="week_start" defaultValue={String(profile.week_start)} options={["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].map((label,index)=>({value:String(index),label}))}/></Field>
         <Field label="Monthly cycle start day"><input name="cycle_start" type="number" min={1} max={31} defaultValue={profile.cycle_start} required/></Field>
-        <label className="check-field"><input name="privacy_mode" type="checkbox" defaultChecked={profile.privacy_mode}/>Hide money amounts</label>
-        <label className="check-field"><input name="reminders_enabled" type="checkbox" defaultChecked={profile.reminders_enabled}/>Enable email reminders</label>
+        <label className="check-field"><input name="privacy_mode" type="checkbox" role="switch" defaultChecked={profile.privacy_mode}/>Hide money amounts</label>
+        <label className="check-field"><input name="reminders_enabled" type="checkbox" role="switch" defaultChecked={profile.reminders_enabled}/>Enable email reminders</label>
       </Form>
+      {saved && <p className="notice" role="status">Preferences saved</p>}
     </Card>}
     {tab==="security"&&<Security onSignOut={onSignOut} />}
     {tab==="reports"&&<DetailedReports profile={profile} today={today}/>}
     {tab==="data"&&<DataTools profile={profile} today={today} onSignOut={onSignOut} />}
-    {tab==="api"&&<ApiTools />}</div>
-  </>;
+    {tab==="api"&&<ApiTools />}
+  </div>;
 }
 function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
   const sessions=useApi<Envelope<Session[]>>(AUTH+"auth/sessions");
@@ -58,7 +112,7 @@ function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
   const refresh=useRefresh();
   const authenticator=mfa.data?.data.some((item)=>item.type==="totp");
   return <>
-    <div className="detail-grid"><Card title="Password & security" aside={<span className="tile-icon small tint-0"><Shield size={18}/></span>}>
+    <div className="detail-grid"><Card title="Password" aside={<Shield size={18}/>}>
       <h3 className="subheading">Confirm your identity</h3>
       <Form submit="Reauthenticate" run={async(data)=>{await write(AUTH+"auth/reauthenticate",{password:String(data.get("password")??"")});setFresh(true);}}>
         <Field label="Current password" wide><input name="password" type="password" autoComplete="current-password" required/></Field>
@@ -112,18 +166,18 @@ function DataTools({profile,today,onSignOut}:{profile:Profile;today:string;onSig
   const [deleting,setDeleting]=useState(false);
   const refresh=useRefresh();
   return <>
-    <div className="detail-grid"><Card title="Export your data" aside={<span className="tile-icon small tint-2"><ArrowDownToLine size={18}/></span>}>
+    <div className="detail-grid"><Card title="Export your data" aside={<ArrowDownToLine size={18}/>}>
       <div className="toolbar filters">
         <Field label="From"><input type="date" value={from} max={to||undefined} onChange={event=>setFrom(event.target.value)}/></Field>
         <Field label="To"><input type="date" value={to} min={from||undefined} onChange={event=>setTo(event.target.value)}/></Field>
       </div>
       <div className="toolbar wrap"><Action run={()=>download(url("money/transactions/export/",{from,to}),"daybook-transactions.csv")}>Download transactions CSV</Action>
         <Action run={()=>download(API+"me/export/","daybook-data.zip")}>Download planner archive</Action></div>
-    </Card><Card title="Account removal"><p className="form-intro muted">Permanently remove your profile and all planner records.</p>
-      <button className="button danger" onClick={()=>setDeleting(true)}>Delete account</button>
+    </Card><Card title="Delete Daybook profile"><p className="form-intro muted">Permanently remove your profile and all planner records.</p>
+      <button className="button danger" onClick={()=>setDeleting(true)}>Delete profile</button>
     </Card></div>
     <ReceiptDownloads/>
-    <Card title="Import transactions" className="stacked" aside={<span className="tile-icon small tint-0"><FileUp size={18}/></span>}>
+    <Card title="Import transactions" className="stacked" aside={<FileUp size={18}/>}>
       <p className="form-intro muted">Upload a CSV with date and amount columns. You can review every row before posting it.</p>
       <Form submit="Preview CSV" run={async(data)=>{
         const file=data.get("file");
@@ -156,9 +210,9 @@ function DataTools({profile,today,onSignOut}:{profile:Profile;today:string;onSig
         if(!rows.length)throw new Error("Select at least one valid row.");
         await write(API+"money/imports/"+preview.id+"/commit/",{rows,include_duplicates:data.has("duplicates")});await refresh();
       }} onSuccess={()=>setPreview(null)}>
-        {preview.data.rows.map((row)=><label key={row.row} className="check-field wide-field"><input name="rows" type="checkbox" value={row.row} defaultChecked={!row.duplicate}/>
+        {preview.data.rows.map((row)=><label key={row.row} className="check-field wide-field"><input name="rows" type="checkbox" role="switch" value={row.row} defaultChecked={!row.duplicate}/>
           {niceDay(row.date)} · {row.payee||"Transaction"} · {cash(row.amount,profile.currency,profile.privacy_mode)} {row.duplicate&&"· Possible duplicate"}</label>)}
-        <label className="check-field wide-field"><input type="checkbox" name="duplicates"/>Post selected duplicates too</label>
+        <label className="check-field wide-field"><input type="checkbox" role="switch" name="duplicates"/>Post selected duplicates too</label>
       </Form>
     </Modal>}
     {deleting&&<Modal title="Permanently delete account" onClose={()=>setDeleting(false)}>
@@ -193,7 +247,7 @@ function ApiTools() {
   const operations=Object.entries(schema.data?.paths??{}).flatMap(([path,methods])=>Object.keys(methods)
     .filter((method)=>["get","post","put","patch","delete"].includes(method)).map((method)=>({value:method.toUpperCase()+" "+path,label:method.toUpperCase()+" "+path})));
   const [method,template]=action.split(" ");
-  return <Card title="API tools" aside={<span className="tile-icon small tint-0"><Code2 size={18}/></span>}>
+  return <Card title="Operations" aside={<Code size={18}/>}>
     <ErrorNote error={schema.error}/>{schema.isPending&&<Spinner/>}
     <p className="form-intro muted">Browse the planner API and run an operation in your current session. Write operations change your records.</p>
     <Form key={action} submit="Run API request" run={async(data,key)=>{

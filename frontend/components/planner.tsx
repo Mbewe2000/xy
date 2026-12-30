@@ -1,12 +1,14 @@
 "use client";
 
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Circle, CircleCheckBig, Flag, FolderKanban, Plus } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, Flag, Folder, Plus } from "./icons";
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
 import { AppLink, navigate, takeStack, useFocusedRecord } from "@/lib/navigation";
 import { cash, dueLabel, human, niceDay, shiftDay } from "@/lib/format";
 import type { CalendarItem, Goal, PlannerEvent, Profile, Project, Task, Today } from "@/lib/types";
 import { DateField, QuickForm, type QuickKind, SettlementForm } from "./forms";
+import { ScreenHeader } from "./mobile";
+import { MoneyIcon } from "./money-icon";
 import { SavingsProjects } from "./savings-projects";
 import { Action, Card, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, Status, str } from "./ui";
 
@@ -18,15 +20,15 @@ export function Planner({ profile, today, section = "", selected, open }: Props)
   if (selected && section === "projects") return <ProjectDetail key={selected} projectId={selected} today={today}/>;
   if (selected && section === "savings-projects") return <SavingsProjects key={selected} profile={profile} today={today} id={selected}/>;
   const [kind, label]: [QuickKind, string] = section === "projects" ? ["project", "New project"] : section === "savings-projects" ? ["savings-project", "New savings project"] : ["task", "Add task"];
-  return <>
-    <Heading title="Tasks & projects" description="What needs doing, and what you’re working toward."><button className="button primary" onClick={()=>open(kind)}><Plus size={17}/>{label}</button></Heading>
+  return <div className="mobile-screen planner-screen">
+    <ScreenHeader title="Tasks & projects" back={["/", "Home"]}>
+      <button className="create-button" aria-label={label} onClick={() => open(kind)}><Plus size={21}/></button>
+    </ScreenHeader>
     {!section && <ProjectRail open={open}/>}
-    <div className={section === "projects" ? "canvas" : "sheet"}>
-      <nav className="tabs" aria-label="Tasks and projects sections">{sections.map(([key,name])=>
+    <nav className="segments" aria-label="Tasks and projects sections">{sections.map(([key,name])=>
         <AppLink inPlace key={key} href={"/tasks"+(key&&"/"+key)} aria-current={section===key ? "page" : undefined}>{name}</AppLink>)}</nav>
-      {section === "projects" ? <Projects/> : section === "savings-projects" ? <SavingsProjects profile={profile} today={today}/> : <TaskList today={today}/>}
-    </div>
-  </>;
+    {section === "projects" ? <Projects/> : section === "savings-projects" ? <SavingsProjects profile={profile} today={today}/> : <TaskList today={today}/>}
+  </div>;
 }
 
 const initials = (name: string) => name.trim().split(/\s+/).slice(0,2).map((word)=>[...word][0]).join("").toUpperCase();
@@ -59,8 +61,8 @@ function TaskList({today, project}: { today:string; project?: string }) {
       const priority = snapshot.data?.priorities.includes(task.id) ?? false;
       const recurring = task.frequency !== "once";
       return <div className={"record-row"+(task.id===focus?" highlighted":"")} key={task.id}>
-        {!recurring?<Action className={"check-control"+(task.completed_at?" checked":"")} run={async()=>{await write(API+"tasks/"+task.id+"/",{completed:!task.completed_at},{method:"PATCH"});await refresh();}}>{task.completed_at?<CircleCheckBig size={19}/>:<Circle size={19}/>}<span className="sr-only">{task.completed_at?"Reopen ":"Complete "}{task.title}</span></Action>:
-          <AppLink href="/money/calendar" className="icon-btn" aria-label={"Open calendar for "+task.title}><CalendarDays size={18}/></AppLink>}
+        {!recurring?<Action className="check-control" checked={!!task.completed_at} run={async()=>{await write(API+"tasks/"+task.id+"/",{completed:!task.completed_at},{method:"PATCH"});await refresh();}}><span className="sr-only">{task.completed_at?"Reopen ":"Complete "}{task.title}</span></Action>:
+          <AppLink href="/calendar" className="icon-btn" aria-label={"Open calendar for "+task.title}><CalendarDays size={18}/></AppLink>}
         <button className={"row-label table-link"+(task.completed_at?" completed":"")} onClick={()=>setSelected(task.id)}><span><strong>{task.title}</strong><small>{dueLabel(task.due,today)}{recurring?" · "+human(task.frequency):""}</small></span></button>
         {task.priority>0&&<Status tone={task.priority===3?"amber":"muted"} label={priorities[task.priority]?.label??"Priority"}/>}
         <Action className={"icon-btn star"+(priority?" flagged":"")} run={async()=>{
@@ -158,13 +160,11 @@ function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
 const months=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const monthStep=(anchor:string,offset:number)=>{const date=new Date(anchor+"T12:00:00Z");date.setUTCMonth(date.getUTCMonth()+offset);return date.toISOString().slice(0,10);};
 
-export function Calendar({profile,today}:Pick<Props,"profile"|"today">) {
+export function Calendar({profile,today,open}:Pick<Props,"profile"|"today"|"open">) {
   const [anchor,setAnchor]=useState(today.slice(0,8)+"01");
   const [types,setTypes]=useState(["task","event","project","occurrence","loan"]);
   const [active,setActive]=useState<string|null>(null);
   const [item,setItem]=useState<CalendarItem|null>(null);
-  const [settle,setSettle]=useState(false);
-  const refresh=useRefresh();
   const monthEnd=shiftDay(monthStep(anchor,1),-1);
   const index=(new Date(anchor+"T12:00:00Z").getUTCDay()+13-profile.week_start)%7;
   const weekdays=[...months.slice(profile.week_start),...months.slice(0,profile.week_start)];
@@ -173,10 +173,21 @@ export function Calendar({profile,today}:Pick<Props,"profile"|"today">) {
   const days=Array.from({length:span},(_,i)=>shiftDay(first,i));
   const calendar=useApi<{items:CalendarItem[]}>(url("calendar/",{from:first,to:days.at(-1),types:types.length?types.join(","):"none"}));
   const grouped=new Map<string,CalendarItem[]>();
-  for(const row of calendar.data?.items??[]) grouped.set(row.due,[...(grouped.get(row.due)??[]),row]);
+  for (const row of calendar.data?.items ?? []) {
+    const group = grouped.get(row.due);
+    if (group) group.push(row);
+    else grouped.set(row.due, [row]);
+  }
   const typeNames={task:"Tasks",event:"Events",project:"Projects",occurrence:"Bills",loan:"Loans"};
-  const selected=active??(today>=first&&today<=(days.at(-1)??today)?today:anchor);
-  return <>
+  const visibleDays = active ? [active] : days.filter(day => day >= anchor && day <= monthEnd && grouped.has(day));
+  const selectDay = (day: string) => {
+    if (day < anchor || day > monthEnd) setAnchor(day.slice(0,8) + "01");
+    setActive(day === active ? null : day);
+  };
+  return <div className="mobile-screen agenda-screen">
+    <ScreenHeader title="Calendar" back={["/", "Home"]}>
+      <button className="create-button" onClick={()=>open("event")} aria-label="Add event"><Plus size={21}/></button>
+    </ScreenHeader>
     <Card className="calendar-card"><div className="calendar-toolbar"><div className="row"><button className="icon-btn" aria-label="Previous month" onClick={()=>{setAnchor(monthStep(anchor,-1));setActive(null);}}><ChevronLeft size={19}/></button>
       <h2>{niceDay(anchor,{month:"long",year:"numeric"})}</h2><button className="icon-btn" aria-label="Next month" onClick={()=>{setAnchor(monthStep(anchor,1));setActive(null);}}><ChevronRight size={19}/></button>
       <button className="button secondary" onClick={()=>{setAnchor(today.slice(0,8)+"01");setActive(today);}}>Today</button></div>
@@ -184,35 +195,58 @@ export function Calendar({profile,today}:Pick<Props,"profile"|"today">) {
       <ErrorNote error={calendar.error}/>
       <div className="calendar-grid">
         {weekdays.map((day)=><span className="weekday" key={day}>{day}</span>)}
-        {days.map((day)=><button key={day} className={"calendar-day"+(day===selected?" selected":"")+(day.startsWith(anchor.slice(0,7))?"":" outside")} aria-label={niceDay(day,{day:"numeric",month:"long",year:"numeric"})} onClick={()=>setActive(day)}>
+        {days.map((day)=><button key={day} className={"calendar-day"+(day===active?" selected":"")+(day.startsWith(anchor.slice(0,7))?"":" outside")} aria-label={niceDay(day,{day:"numeric",month:"long",year:"numeric"})} aria-pressed={day===active} onClick={()=>selectDay(day)}>
           <span className={"date-num"+(day===today?" now":"")}>{Number(day.slice(-2))}</span>
-          {(grouped.get(day)??[]).slice(0,2).map((row)=><span key={row.id+row.type} className={"calendar-chip "+row.type}>{row.label}</span>)}
+          {(grouped.get(day)??[]).slice(0,2).map((row)=><span key={row.id+row.type+row.original_due} className={"calendar-chip "+row.type}>{row.label}</span>)}
           {(grouped.get(day)?.length??0)>2&&<small>+{(grouped.get(day)?.length??0)-2}</small>}
         </button>)}
       </div>
     </Card>
-    <Card title={niceDay(selected,{weekday:"long",month:"long",day:"numeric"})} className="stacked">
-      {calendar.isPending?<Spinner/>:grouped.get(selected)?.length?grouped.get(selected)?.map((row)=><button className="record-row row-button" key={row.id+row.type} onClick={()=>{setItem(row);setSettle(false);}}>
-        <span className={"calendar-dot "+row.type}/><span className="row-label"><strong>{row.label}</strong><small>{human(row.type==="occurrence"?"bill":row.type)}</small></span>{row.amount&&<strong>{cash(Math.abs(Number(row.amount)),profile.currency,profile.privacy_mode)}</strong>}<ChevronRight size={16}/></button>):<Empty text="No items on this day."/>}
-    </Card>
+    <div className="agenda-heading">
+      <h2>{active ? niceDay(active,{weekday:"long",month:"long",day:"numeric"}) : "This month"}</h2>
+      {active && <button className="text-button" onClick={()=>setActive(null)}>Show month</button>}
+    </div>
+    {calendar.isPending ? <Spinner/> : !calendar.error && <Card className="agenda-list">
+      {visibleDays.length && (!active || grouped.has(active)) ? visibleDays.map(day =>
+        <section key={day}>
+          {!active && <h3 className="day-label">{day === today ? "Today" : niceDay(day,{weekday:"long",month:"short",day:"numeric"})}</h3>}
+          {grouped.get(day)?.map(row => (
+            <button type="button" className="record-row row-button" key={row.type + row.id + row.original_due}
+              onClick={()=>setItem(row)}>
+              {row.type === "loan" || row.type === "occurrence" ? <MoneyIcon name={row.label} kind={row.type}/> :
+                row.type === "project" ? <Folder size={21}/> : row.type === "event" ? <CalendarDays size={21}/> :
+                row.completed_at ? <CircleCheck size={21}/> : <Circle size={21}/>}
+              <span className="row-label">
+                <strong className={row.completed_at ? "completed" : undefined}>{row.label}</strong>
+                <small>{row.type === "occurrence" ? (Number(row.amount)>0 ? "Income" : "Bill") : human(row.type)}
+                  {row.starts_at && " · " + new Date(row.starts_at).toLocaleTimeString("en-GB",{timeZone:profile.timezone,hour:"2-digit",minute:"2-digit"})}
+                </small>
+              </span>
+              {row.amount && <strong className="line-amount">{cash(row.amount,profile.currency,profile.privacy_mode)}</strong>}
+              <ChevronRight size={15}/>
+            </button>
+          ))}
+        </section>
+      ) : <Empty text={active ? "No items on this day." : "No items this month."}/>}
+    </Card>}
     {item&&item.type==="event"&&<EventDetails item={item} onClose={()=>setItem(null)}/>}
     {item&&item.type==="task"&&<Modal title={item.label} onClose={()=>setItem(null)}><CalendarTask item={item} onClose={()=>setItem(null)}/></Modal>}
-    {item&&(item.type==="loan"||item.type==="occurrence") && (settle ?
-      <SettlementForm item={{...item,type:item.type,amount:item.amount??"0",account_id:null}} today={today} onClose={()=>setItem(null)}/> :
-      <Modal title={item.label} onClose={()=>setItem(null)}><p className="form-intro">{niceDay(item.due)} · {cash(Math.abs(Number(item.amount??0)),profile.currency,profile.privacy_mode)}</p><button className="button primary" onClick={()=>setSettle(true)}>{Number(item.amount)>0?"Record receipt":"Record payment"}</button></Modal>)}
+    {item && (item.type === "loan" || item.type === "occurrence") &&
+      <SettlementForm item={{...item,type:item.type,amount:item.amount ?? "0",account_id:item.account_id ?? null}}
+        today={today} onClose={()=>setItem(null)}/>}
     {item?.type==="project"&&<Modal title={item.label} onClose={()=>setItem(null)}><AppLink className="button primary" onClick={()=>setItem(null)} href={"/tasks/projects/"+item.id}>Open project</AppLink></Modal>}
-  </>;
+  </div>;
 }
 function CalendarTask({item,onClose}:{item:CalendarItem;onClose:()=>void}) {
   const data=useApi<Task>(API+"tasks/"+item.id+"/");
   const refresh=useRefresh();
   return <><ErrorNote error={data.error}/>{data.isPending?<Spinner/>:data.data&&<>
     <p className="form-intro">{niceDay(item.due)} · {human(data.data.frequency)}</p>
-    <Action className="button primary" run={async()=>{
+    <Action className="button secondary" checked={!!item.completed_at} run={async()=>{
       if(data.data?.frequency==="once") await write(API+"tasks/"+item.id+"/",{completed:!item.completed_at},{method:"PATCH"});
       else await write(API+"tasks/"+item.id+"/occurrence/",{original_due:item.original_due,completed:!item.completed_at});
       await refresh();onClose();
-    }}><Check size={17}/>{item.completed_at?"Reopen task":"Mark complete"}</Action></>}</>;
+    }}>{item.completed_at?"Reopen task":"Mark complete"}</Action></>}</>;
 }
 
 function localTime(value:string) {

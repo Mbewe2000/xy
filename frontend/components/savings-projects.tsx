@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Check, ChevronLeft, Circle, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, Pencil, Plus, Trash } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
 import { AppLink, navigate } from "@/lib/navigation";
 import { cash, niceDay } from "@/lib/format";
 import type { Allocation, Entry, Goal, Profile, PurchaseItem } from "@/lib/types";
 import { AccountField, accountChoices, Amount, DateField, useAccounts } from "./forms";
+import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
 import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, str } from "./ui";
 
@@ -24,7 +25,7 @@ function SavingsProjectList({ profile }: { profile: Profile }) {
     <ErrorNote error={projects.error}/>
     {projects.isPending ? <Spinner/> : !projects.data?.results.length ? <Card><Empty text="No savings projects yet."/></Card> :
       <div className="tile-grid">{projects.data.results.map(goal => <AppLink className="project-tile" key={goal.id} href={"/tasks/savings-projects/" + goal.id}>
-        <div className="row between">{goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <Wallet size={20} aria-hidden="true"/>}<ArrowUpRight size={17}/></div>
+        <div className="row between">{goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}<ArrowUpRight size={17}/></div>
         <h2>{goal.name}</h2>
         <p>{goal.progress.items_purchased ?? 0} of {goal.progress.items_total ?? 0} purchased</p>
         <strong>{cash(goal.target, profile.currency, profile.privacy_mode)} planned</strong>
@@ -61,14 +62,14 @@ function SavingsProject({ id, profile, today }: { id: string; profile: Profile; 
       <Card title="Shopping list" className="stacked">
         {items.isPending ? <Spinner/> : !items.data?.results.length ? <Empty text="Add an item and its estimated price."/> :
           items.data.results.map(item => <div className="record-row" key={item.id}>
-            <button type="button" className={"check-control"+(item.purchased?" checked":"")} aria-pressed={item.purchased}
+            <button type="button" className="check-control" role="switch" aria-checked={item.purchased}
               aria-label={(item.purchased?"Undo purchase for ":"Record purchase for ")+item.name}
-              onClick={() => setSelected({item,mode:item.purchased?"undo":"purchase"})}>{item.purchased?<Check size={20}/>:<Circle size={19}/>}</button>
+              onClick={() => setSelected({item,mode:item.purchased?"undo":"purchase"})}><span className="toggle-track" aria-hidden="true"/></button>
             <div className="row-label"><strong>{item.name}</strong>{item.entry && item.purchased ?
-              <AppLink className="inline-link" href={"/money/transactions?focus="+item.entry}>View transaction</AppLink> : <small>Planned item</small>}</div>
+              <AppLink className="inline-link" href={"/reports/transactions?focus="+item.entry}>View transaction</AppLink> : <small>Planned item</small>}</div>
             <strong className="line-amount">{fmt(item.paid ?? item.price)}</strong>
             <button className="icon-btn" aria-label={"Edit "+item.name} onClick={() => setSelected({item,mode:"edit"})}><Pencil size={16}/></button>
-            <button className="icon-btn" aria-label={"Delete "+item.name} onClick={() => setSelected({item,mode:"delete"})}><Trash2 size={16}/></button>
+            <button className="icon-btn" aria-label={"Delete "+item.name} onClick={() => setSelected({item,mode:"delete"})}><Trash size={16}/></button>
           </div>)}
         <Pager data={items.data} page={page} setPage={setPage}/>
       </Card></div>
@@ -116,7 +117,7 @@ function PurchaseForm({item,profile,today,onClose}:{item:PurchaseItem;profile:Pr
   const expenses = useCollection<Entry>(existing ? url("money/transactions/",{kind:"expense",unlinked:"true"}) : null);
   const refresh = useRefresh();
   return <Modal title={"Record purchase · "+item.name} onClose={onClose}>
-    <label className="check-field"><input type="checkbox" checked={existing} onChange={event=>setExisting(event.target.checked)}/>Link an existing expense</label>
+    <label className="check-field"><input type="checkbox" role="switch" checked={existing} onChange={event=>setExisting(event.target.checked)}/>Link an existing expense</label>
     <ErrorNote error={expenses.error ?? accounts.error}/>
     <Form submit={existing?"Link expense":"Record purchase"} run={async(data,key)=>{
       const payload = existing ? { entry:str(data,"entry") } : {
@@ -126,6 +127,7 @@ function PurchaseForm({item,profile,today,onClose}:{item:PurchaseItem;profile:Pr
     }} onSuccess={onClose}>
       {existing ? <Field label="Existing expense" wide>
         <Select required name="entry" placeholder="Choose an expense" options={(expenses.data?.results??[]).map(entry=>({
+          icon:<MoneyIcon name={entry.payee} kind={entry.kind}/>,
           value:entry.id,label:(entry.payee||"Expense")+" · "+cash(-Number(entry.amount),profile.currency,profile.privacy_mode)+" · "+niceDay(entry.date),
         }))}/>
       </Field> : <>

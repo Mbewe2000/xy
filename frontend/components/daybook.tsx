@@ -1,8 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useIsFetching, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, CalendarDays, ChartPie,
-  CircleHelp, ClipboardCheck, Coins, Eye, EyeOff, FolderKanban, House, PiggyBank, Plus, Settings, Wallet } from "lucide-react";
+import { ChartPie, Folder, House, Landmark, Loan, Receipt, SavingsGoal, Settings, Wallet } from "./icons";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, type CSSProperties, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { API, AUTH, ApiError, useApi, write } from "@/lib/api";
@@ -12,8 +11,7 @@ import type { Profile } from "@/lib/types";
 import { AuthScreen, Brand } from "./auth";
 import { Dashboard } from "./dashboard";
 import { Reports } from "./reports";
-import { Money } from "./money";
-import { Planner } from "./planner";
+import { Calendar, Planner } from "./planner";
 import { AccountSettings } from "./settings";
 import { QuickForm, type QuickKind } from "./forms";
 import { Boundary, ErrorNote, Modal, Spinner } from "./ui";
@@ -21,21 +19,30 @@ import { Boundary, ErrorNote, Modal, Spinner } from "./ui";
 const tabs = [
   { id: "analytics", path: "/reports", name: "Analytics", icon: ChartPie },
   { id: "home", path: "/", name: "Home", icon: House },
-  { id: "money", path: "/money", name: "Money", icon: Wallet },
   { id: "settings", path: "/settings", name: "Settings", icon: Settings },
 ];
+// Resolve bookmarked Money pages before choosing the active tab.
+function screenPath(path: string) {
+  const [, route, section] = path.split("/");
+  if (route !== "money") return path;
+  if (section === "calendar") return "/calendar";
+  if (section === "transactions" || section === "budgets") return "/reports/" + section;
+  return "/settings/" + (section || "accounts");
+}
+
 function tabFor(path: string) {
   const route = path.split("/")[1];
-  if (route === "money" || route === "calendar") return "money";
   return route === "reports" ? "analytics" : route === "settings" ? "settings" : "home";
 }
-const addChoices: { key: QuickKind; label: string; icon: typeof Plus }[] = [
-  { key: "expense", label: "Expense", icon: ArrowUpRight }, { key: "income", label: "Income", icon: ArrowDownLeft },
-  { key: "transfer", label: "Transfer", icon: ArrowRightLeft }, { key: "bill", label: "Bill or subscription", icon: Wallet },
-  { key: "loan", label: "Loan", icon: CircleHelp }, { key: "task", label: "Task", icon: ClipboardCheck },
-  { key: "project", label: "Project", icon: FolderKanban }, { key: "savings-project", label: "Savings project", icon: Wallet },
-  { key: "event", label: "Calendar event", icon: CalendarDays },
-];
+
+const moreActions = [
+  { key: "bill", label: "Bill or subscription", icon: Receipt },
+  { key: "loan", label: "Loan", icon: Loan },
+  { key: "goal", label: "Savings goal", icon: SavingsGoal },
+  { key: "budget", label: "Budget", icon: Wallet },
+  { key: "account", label: "Account", icon: Landmark },
+  { key: "project", label: "Project", icon: Folder },
+] as const;
 
 export function Daybook() {
   const [client] = useState(() => new QueryClient({ defaultOptions: {
@@ -45,13 +52,12 @@ export function Daybook() {
 }
 
 function Workspace() {
-  const pathname = usePathname();
+  const pathname = screenPath(usePathname());
   const query = useSearchParams().toString();
   const client = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [quick, setQuick] = useState<QuickKind | null>(null);
   const [feedback, setFeedback] = useState("");
-  const [privacyError, setPrivacyError] = useState<unknown>();
   const profileQuery = useApi<Profile>(API + "me/");
   const unauthorized = profileQuery.error instanceof ApiError && [401, 403].includes(profileQuery.error.status);
   const profile = unauthorized ? undefined : profileQuery.data;
@@ -97,22 +103,13 @@ function Workspace() {
 
   const today = dayKey(new Date(), profile.timezone);
   const selectQuick = (kind: QuickKind) => { setAddOpen(false); setQuick(kind); };
-  async function togglePrivacy() {
-    try {
-      setPrivacyError(undefined);
-      const updated = await write<Profile>(API + "me/", { privacy_mode: !profile!.privacy_mode }, { method: "PATCH" });
-      client.setQueryData(["planner", API + "me/"], updated);
-    } catch (error) { setPrivacyError(error); }
-  }
-  const privacyLabel = profile.privacy_mode ? "Show amounts" : "Hide amounts";
-  const addButtons = addChoices.map(({ key, label, icon: Icon }) => <button key={key} onClick={() => selectQuick(key)}><Icon size={17} />{label}</button>);
   function panel(path: string) {
     const [route = "", key, detail] = path.split("/").filter(Boolean);
-    if (route === "money" || route === "calendar") return <Money profile={profile!} today={today} section={route === "calendar" ? "calendar" : key ?? "accounts"} open={selectQuick} />;
+    if (route === "calendar") return <Calendar profile={profile!} today={today} open={selectQuick}/>;
     if (route === "tasks" || route === "projects") return <Planner profile={profile!} today={today}
       section={route === "projects" ? "projects" : key} selected={route === "projects" ? key : detail} open={selectQuick} />;
-    if (route === "settings") return <AccountSettings profile={profile!} today={today} onSignOut={signOut} />;
-    if (route === "reports") return <Reports profile={profile!} today={today}/>;
+    if (route === "settings") return <AccountSettings section={key} open={selectQuick} profile={profile!} today={today} onSignOut={signOut} />;
+    if (route === "reports") return <Reports section={key} open={selectQuick} profile={profile!} today={today}/>;
     return <Dashboard profile={profile!} today={today} open={selectQuick} onMore={()=>setAddOpen(true)}/>;
   }
   function tabHref(id: string) {
@@ -134,9 +131,8 @@ function Workspace() {
     const next = tabs[tabs.findIndex((tab) => tab.id === active) - Math.sign(x)];
     if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next.id));
   }
-  return <div className="workspace" data-theme={profile.theme}>
+  return <div className="workspace" data-screen={view || "home"}>
     <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
-      <ErrorNote error={privacyError} />
       {tabs.map(({ id, path }) => {
         const place = places[id] ?? { path, query: "" };
         return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
@@ -146,19 +142,16 @@ function Workspace() {
     </main>
     <nav className="dock" aria-label="Main navigation">
       <span className="dock-indicator" aria-hidden="true" style={{ transform: `translateX(${tabs.findIndex((tab) => tab.id === active) * 100}%)` }}><i key={active} /></span>
-      {tabs.map(({ id, name, icon: Icon }) => <AppLink key={id} href={tabHref(id)} aria-label={name} aria-current={id === active ? "page" : undefined}><Icon size={20} strokeWidth={2} /></AppLink>)}
+      {tabs.map(({ id, name, icon: Icon }) => <AppLink key={id} href={tabHref(id)} aria-label={name} aria-current={id === active ? "page" : undefined}><Icon size={20} /></AppLink>)}
     </nav>
     {addOpen && <Modal title="More" onClose={() => setAddOpen(false)}>
-      <div className="add-grid">{addButtons}
-        <button onClick={()=>selectQuick("goal")}><PiggyBank size={17}/>Savings goal</button>
-        <button onClick={()=>selectQuick("account")}><Wallet size={17}/>Add account</button>
-        <button onClick={()=>selectQuick("budget")}><Coins size={17}/>Budget</button>
-      </div>
-      <div className="toolbar wrap home-more-links">
-        <AppLink className="button secondary" href="/money" onClick={()=>setAddOpen(false)}>Money</AppLink>
-        <AppLink className="button secondary" href="/tasks" onClick={()=>setAddOpen(false)}>Tasks &amp; projects</AppLink>
-        <button className="icon-btn" aria-label={privacyLabel} onClick={togglePrivacy}>{profile.privacy_mode ? <EyeOff size={19}/> : <Eye size={19}/>}</button>
-      </div>
+      <ul className="more-actions">
+        {moreActions.map(({ key, label, icon: Icon }) => (
+          <li key={key}>
+            <button type="button" onClick={() => selectQuick(key)}><Icon size={19}/>{label}</button>
+          </li>
+        ))}
+      </ul>
     </Modal>}
     {quick && <QuickForm kind={quick} today={today} onClose={() => setQuick(null)} onSaved={() => { setQuick(null); setFeedback("Saved to Daybook"); }} />}
     {feedback && <div className="toast" role="status">{feedback}</div>}

@@ -5,6 +5,13 @@ export function dayKey(date: Date, timeZone = "Africa/Lusaka") {
   return stem.year + "-" + stem.month + "-" + stem.day;
 }
 
+export function monthRange(month: string) {
+  const from = month + "-01";
+  const last = new Date(from + "T12:00:00Z");
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  return { from, to: last.toISOString().slice(0, 10) };
+}
+
 export function shiftDay(day: string, count: number) {
   const parsed = new Date(day + "T12:00:00Z");
   parsed.setUTCDate(parsed.getUTCDate() + count);

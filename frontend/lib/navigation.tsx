@@ -45,13 +45,17 @@ export function usePlaceParam(name: string) {
 
 /** The open record in a list, opened by a ?focus= link. Closing it clears the link so it can be followed again. */
 export function useFocusedRecord() {
-  const { path } = useContext(PlaceContext);
+  const { path, query } = useContext(PlaceContext);
   const focus = usePlaceParam("focus");
   const [selected, setSelected] = useState<string | null>(focus);
   useEffect(() => { if (focus) setSelected(focus); }, [focus]);
   function select(id: string | null) {
     setSelected(id);
-    if (!id && focus) navigate(path, true);
+    if (!id && focus) {
+      const params = new URLSearchParams(query);
+      params.delete("focus");
+      navigate(path + (params.size ? "?" + params : ""), true);
+    }
   }
   return { focus, selected, select };
 }

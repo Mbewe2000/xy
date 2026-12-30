@@ -1,4 +1,4 @@
-import { Minus } from "lucide-react";
+import { Minus } from "./icons";
 import Image from "next/image";
 
 const choices = [

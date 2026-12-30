@@ -40,7 +40,7 @@ test("seeded dashboard and planner API routes work over the frontend origin", as
     const result=await page.request.get("/api/v1/"+path,{timeout:60_000});
     expect(result.status(),path).toBe(200);
   }));
-  for(const path of ["/money","/money/transactions","/money/bills","/money/loans","/money/budgets","/money/goals","/tasks","/tasks/projects","/tasks/savings-projects","/calendar","/reports","/settings","/settings?tab=reports"]){
+  for(const path of ["/settings/accounts","/reports/transactions","/settings/bills","/settings/loans","/reports/budgets","/settings/budgets","/settings/goals","/tasks","/tasks/projects","/tasks/savings-projects","/calendar","/reports","/settings","/reports/details"]){
     await page.goto(path);
     await expect(page.locator("main h1:visible"),path).toBeVisible();
     await expect(page.getByText(/Request failed|server is unavailable/),path).toHaveCount(0);
@@ -57,7 +57,9 @@ test("seeded dashboard and planner API routes work over the frontend origin", as
   await expect(income).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"Download transactions CSV"})).toHaveCount(0);
   await page.getByRole("link",{name:"Detailed reports"}).click();
-  await expect(page.getByRole("button",{name:"Review",exact:true})).toBeVisible();
+  await page.getByRole("combobox",{name:"Report",exact:true}).click();
+  await page.getByRole("option",{name:"Review",exact:true}).click();
+  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("link",{name:"Settings"}).click();
   await page.getByRole("link",{name:"Data & downloads"}).click();
   await expect(page.getByRole("button",{name:"Download transactions CSV"})).toBeVisible();
 });
@@ -70,7 +72,7 @@ test("mobile dashboard has no horizontal overflow and shows the dock", async ({p
   const overflow = await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth);
   expect(overflow).toBe(false);
   await page.screenshot({path:"output/daybook-mobile.png",fullPage:true});
-  await page.getByRole("link",{name:"Open your projects"}).click();
+  await page.getByRole("link",{name:"View tasks"}).click();
   await expect(page.getByRole("heading",{level:1,name:"Tasks & projects"})).toBeVisible();
 });
 
@@ -87,25 +89,27 @@ test("account, expense, project and task can be created through forms", async ({
     await expect(page.getByRole("button",{name:"Add account",exact:true}).first()).toBeVisible({timeout:90000});
     await page.getByRole("button",{name:"Add account",exact:true}).first().click();
     await form.getByLabel("Account name").fill("Browser wallet");
-    await form.getByRole("combobox",{name:"Account type"}).click();
-    await form.getByRole("option",{name:"Cash",exact:true}).click();
+    await form.getByRole("radio",{name:"Cash",exact:true}).check();
     await form.getByLabel("Opening balance").fill("1000");
     await form.getByRole("button",{name:"Save",exact:true}).click();
     await expect(form).toHaveCount(0,{timeout:110000});
   }
-  await page.getByRole("button",{name:"Add new",exact:true}).click();
   await page.getByRole("button",{name:"Expense",exact:true}).click();
-  await form.getByLabel("Payee").fill("Browser groceries");
+  await form.getByLabel("Paid to").fill("Browser groceries");
   await expect(form.getByRole("combobox",{name:"Account",exact:true})).toContainText("Browser wallet");
   await form.getByRole("combobox", { name:"Account", exact:true }).click();
   await form.getByRole("option",{name:"Browser wallet",exact:true}).click();
-  await form.getByLabel("Amount",{exact:true}).fill("12.50");
+  for (const key of ["1","2","Decimal point","5","0"]) await form.getByRole("button",{name:key,exact:true}).click();
   await form.getByRole("combobox",{name:"Category",exact:true}).click();
   await form.getByRole("option",{name:"Food",exact:true}).click();
   await form.getByRole("button",{name:"Save",exact:true}).click();
   await expect(form).toHaveCount(0,{timeout:110000});
-  await expect(page.getByText("K 12.50").first()).toBeVisible();
-  await page.getByRole("link",{name:"Open your projects"}).click();
+  const dock = page.getByRole("navigation", {name:"Main navigation"});
+  await dock.getByRole("link", {name:"Analytics"}).click();
+  await page.getByRole("link", {name:"Transactions", exact:true}).click();
+  await expect(page.getByRole("button", {name:/Browser groceries.*12\.50/}).first()).toBeVisible();
+  await dock.getByRole("link", {name:"Home"}).click();
+  await page.getByRole("link",{name:"View tasks"}).click();
   await page.getByRole("navigation",{name:"Tasks and projects sections"}).getByRole("link",{name:"Projects",exact:true}).click();
   await page.getByRole("button",{name:"New project"}).click();
   await form.getByLabel("Title").fill("Browser project");
@@ -114,13 +118,14 @@ test("account, expense, project and task can be created through forms", async ({
   await page.getByRole("button",{name:"Add task"}).click();
   await form.getByLabel("Title").fill("Browser task");
   await form.getByRole("button",{name:"Save",exact:true}).click();
-  await page.getByRole("button",{name:"Complete Browser task"}).click();
+  await page.getByRole("switch",{name:"Complete Browser task"}).click();
   await expect(page.getByText("1 of 1 complete")).toBeVisible();
+  await page.getByRole("link",{name:"All projects"}).click();
   await page.getByRole("navigation",{name:"Tasks and projects sections"}).getByRole("link",{name:"Overview",exact:true}).click();
   await page.getByRole("button",{name:"Add task",exact:true}).click();
   await form.getByLabel("Title").fill("Standalone browser task");
   await form.getByRole("button",{name:"Save",exact:true}).click();
-  await expect(page.getByRole("button",{name:"Complete Standalone browser task"})).toBeVisible();
+  await expect(page.getByRole("switch",{name:"Complete Standalone browser task"})).toBeVisible();
   await page.getByRole("link",{name:"Savings projects",exact:true}).click();
   await page.getByRole("button",{name:"New savings project"}).click();
   await form.getByLabel("Name",{exact:true}).fill("Browser workspace");
@@ -130,10 +135,9 @@ test("account, expense, project and task can be created through forms", async ({
   await form.getByLabel("Item name").fill("Browser desk");
   await form.getByLabel("Planned price").fill("250");
   await form.getByRole("button",{name:"Save",exact:true}).click();
-  await page.getByRole("button",{name:"Record purchase for Browser desk"}).click();
+  await page.getByRole("switch",{name:"Record purchase for Browser desk"}).click();
   await expect(form.getByRole("combobox",{name:"Account"})).toContainText("Browser wallet");
-  await form.getByRole("combobox",{name:"Category",exact:true}).click();
-  await form.getByRole("option",{name:"Shopping",exact:true}).click();
+  await expect(form.getByLabel("Paid amount")).toHaveValue("250.00");
   await form.getByRole("button",{name:"Record purchase",exact:true}).click();
   await expect(page.getByRole("link",{name:"View transaction"})).toBeVisible();
   const entry=await page.getByRole("link",{name:"View transaction"}).getAttribute("href");
