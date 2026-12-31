@@ -68,6 +68,20 @@ test("dock switches tabs in place and keeps each tab's state", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+test("Settings opens a separate planner and keeps reporting in Analytics", async ({ page }) => {
+  await openPlanner(page, "/settings");
+  const menu = page.locator(".settings-menu");
+  await expect(menu.getByRole("link", { name: /Budgets & categories|Transaction history|Detailed reports|API tools/ })).toHaveCount(0);
+  await menu.getByRole("link", { name: "Tasks & projects" }).click();
+  await expect(title(page, "Tasks & projects")).toBeVisible();
+  await expect(dock(page).locator("[aria-current]")).toHaveCount(0);
+  const sections = page.getByRole("navigation", { name: "Tasks and projects sections" });
+  await sections.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page).toHaveURL(/\/tasks\/projects$/);
+  await page.getByRole("link", { name: "Back to Settings" }).click();
+  await expect(title(page, "Settings")).toBeVisible();
+});
+
 test("Home More offers financial setup and projects without duplicating the entry actions", async ({ page }) => {
   await openPlanner(page);
   const more = page.getByRole("button", { name: "More", exact: true });
@@ -176,10 +190,10 @@ test("phone keypad records an expense", async ({ page }) => {
   await expect(sheet.getByRole("group", { name: "Entry type" })).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Save", exact:true })).toBeDisabled();
-  for (const key of ["1", "4", "3", "Multiply", "2"]) await sheet.getByRole("button", { name: key, exact: true }).click();
+  await expect(sheet.getByRole("button", { name: /^(Plus|Minus|Multiply|Divide)$/ })).toHaveCount(0);
+  for (const key of ["2", "8", "6"]) await sheet.getByRole("button", { name: key, exact: true }).click();
   await page.waitForTimeout(500);
   await page.screenshot({ path: "output/phone-numpad.png" });
-  await sheet.getByRole("button", { name: "= 286.00" }).click();
   await page.keyboard.type(".5");
   await expect(sheet.getByRole("status", { name: "Amount" })).toContainText("286.5");
   await sheet.getByLabel("Paid to").fill("Market");
@@ -223,6 +237,7 @@ test("phone transfer records the selected destination", async ({ page }) => {
     await sheet.getByRole("button", { name: "2", exact: true }).click();
     await sheet.getByRole("button", { name: "5", exact: true }).click();
     await sheet.getByRole("radio", {name:destination.type, exact:true}).check();
+    await expect(sheet).toBeInViewport({ ratio: 1 });
     await sheet.getByRole("combobox", {name:"To", exact:true}).click();
     await sheet.getByRole("option", { name: destination.target }).click();
     if (destination.move) {
@@ -241,6 +256,8 @@ test("phone sheets stay in place and amounts edit inline", async ({ page }) => {
   await openPlanner(page);
   await page.getByRole("button", { name: "More", exact: true }).click();
   await page.waitForTimeout(500);
+  const menu = page.getByRole("dialog", { name: "More" });
+  expect(await menu.evaluate(el => el.clientHeight)).toBe(await menu.locator(".dialog-inner").evaluate(el => el.clientHeight));
   await page.screenshot({ path: "output/phone-add.png" });
   await page.getByRole("button", { name: "Loan", exact: true }).click();
   await page.getByLabel("Principal").fill("90.00");

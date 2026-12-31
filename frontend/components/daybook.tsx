@@ -14,7 +14,7 @@ import { Reports } from "./reports";
 import { Calendar, Planner } from "./planner";
 import { AccountSettings } from "./settings";
 import { QuickForm, type QuickKind } from "./forms";
-import { Boundary, ErrorNote, Modal, Spinner } from "./ui";
+import { Boundary, ErrorNote, Modal, Notify, Skeleton } from "./ui";
 
 const tabs = [
   { id: "analytics", path: "/reports", name: "Analytics", icon: ChartPie },
@@ -32,6 +32,7 @@ function screenPath(path: string) {
 
 function tabFor(path: string) {
   const route = path.split("/")[1];
+  if (route === "tasks" || route === "projects") return "planner";
   return route === "reports" ? "analytics" : route === "settings" ? "settings" : "home";
 }
 
@@ -65,10 +66,15 @@ function Workspace() {
   const active = tabFor(pathname);
   const [places, setPlaces] = useState<Record<string, Place>>({});
   if (places[active]?.path !== pathname || places[active].query !== query) setPlaces({ ...places, [active]: { path: pathname, query } });
-  const [trail, setTrail] = useState({ active, direction: 0 });
+  const dockIndex = tabs.findIndex(tab => tab.id === active);
+  const [trail, setTrail] = useState({ active, direction: 0, plannerOrigin: "/settings" });
   if (trail.active !== active) {
-    const place = (id: string) => tabs.findIndex((tab) => tab.id === id);
-    setTrail({ active, direction: Math.sign(place(active) - place(trail.active)) });
+    const previous = tabs.findIndex(tab => tab.id === trail.active);
+    setTrail({
+      active,
+      direction: previous < 0 || dockIndex < 0 ? 0 : Math.sign(dockIndex - previous),
+      plannerOrigin: active === "planner" ? places[trail.active]?.path ?? "/settings" : trail.plannerOrigin,
+    });
   }
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const warming = useWarmTabs(Boolean(profile));
@@ -91,7 +97,7 @@ function Workspace() {
     navigate("/", true);
   }
 
-  if (profileQuery.isPending) return <div className="loading-screen"><Brand /><Spinner /></div>;
+  if (profileQuery.isPending) return <div className="loading-screen"><Brand /><Skeleton shape="screen"/></div>;
   if (!profile && profileQuery.error instanceof ApiError && ![401, 403].includes(profileQuery.error.status)) {
     return <div className="loading-screen"><Brand /><ErrorNote error={profileQuery.error} /><button className="button primary" onClick={() => profileQuery.refetch()}>Retry connection</button></div>;
   }
@@ -106,9 +112,9 @@ function Workspace() {
   function panel(path: string) {
     const [route = "", key, detail] = path.split("/").filter(Boolean);
     if (route === "calendar") return <Calendar profile={profile!} today={today} open={selectQuick}/>;
-    if (route === "tasks" || route === "projects") return <Planner profile={profile!} today={today}
+    if (route === "tasks" || route === "projects") return <Planner profile={profile!} today={today} origin={trail.plannerOrigin}
       section={route === "projects" ? "projects" : key} selected={route === "projects" ? key : detail} open={selectQuick} />;
-    if (route === "settings") return <AccountSettings section={key} open={selectQuick} profile={profile!} today={today} onSignOut={signOut} />;
+    if (route === "settings") return <AccountSettings section={key} detail={detail} open={selectQuick} profile={profile!} today={today} onSignOut={signOut} />;
     if (route === "reports") return <Reports section={key} open={selectQuick} profile={profile!} today={today}/>;
     return <Dashboard profile={profile!} today={today} open={selectQuick} onMore={()=>setAddOpen(true)}/>;
   }
@@ -126,12 +132,13 @@ function Workspace() {
   function swipeEnd(event: TouchEvent) {
     const start = swipe.current;
     swipe.current = null;
-    if (!start) return;
+    if (!start || dockIndex < 0) return;
     const x = event.changedTouches[0].clientX - start.x, y = event.changedTouches[0].clientY - start.y;
-    const next = tabs[tabs.findIndex((tab) => tab.id === active) - Math.sign(x)];
+    const next = tabs[dockIndex - Math.sign(x)];
     if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next.id));
   }
   return <div className="workspace" data-screen={view || "home"}>
+    <Notify value={setFeedback}>
     <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
       {tabs.map(({ id, path }) => {
         const place = places[id] ?? { path, query: "" };
@@ -139,9 +146,15 @@ function Workspace() {
           <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
         </Activity>;
       })}
+      {active === "planner" && <div className="panel">
+        <PlaceContext value={places.planner}>
+          <Boundary path={pathname}>{panel(pathname)}</Boundary>
+        </PlaceContext>
+      </div>}
     </main>
+    </Notify>
     <nav className="dock" aria-label="Main navigation">
-      <span className="dock-indicator" aria-hidden="true" style={{ transform: `translateX(${tabs.findIndex((tab) => tab.id === active) * 100}%)` }}><i key={active} /></span>
+      {dockIndex >= 0 && <span className="dock-indicator" aria-hidden="true" style={{ transform: `translateX(${dockIndex * 100}%)` }}><i/></span>}
       {tabs.map(({ id, name, icon: Icon }) => <AppLink key={id} href={tabHref(id)} aria-label={name} aria-current={id === active ? "page" : undefined}><Icon size={20} /></AppLink>)}
     </nav>
     {addOpen && <Modal title="More" onClose={() => setAddOpen(false)}>

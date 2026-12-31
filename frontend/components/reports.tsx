@@ -11,7 +11,7 @@ import { Transactions } from "./money";
 import { MenuRow, MonthPicker, ScreenHeader } from "./mobile";
 import { MoneyIcon } from "./money-icon";
 import type { QuickKind } from "./forms";
-import { Card, Empty, ErrorNote, Field, Form, Select, Spinner } from "./ui";
+import { Card, Empty, ErrorNote, Field, Form, Select, Skeleton } from "./ui";
 
 type BudgetRow = { id:string; label:string; spent:string; allocated:string; remaining:string };
 type GoalRow = { id:string; label:string; target:string; funded:string; per_month:string };
@@ -75,7 +75,7 @@ function BudgetOverview({profile, today, open}: ReportProps) {
       <button className="button primary" onClick={()=>open("budget")}>New budget</button>
     </div>
     <ErrorNote error={budgets.error}/>
-    {budgets.isPending ? <Spinner/> : budgets.data && <BudgetReport rows={budgets.data.series}
+    {budgets.isPending ? <Skeleton shape="list"/> : budgets.data && <BudgetReport rows={budgets.data.series}
       format={amount => cash(amount,profile.currency,profile.privacy_mode)}/>}
     <div className="menu-group"><MenuRow href="/settings/budgets" label="Manage budgets & categories" icon={<Wallet/>}/></div>
   </>;
@@ -98,7 +98,7 @@ function MonthOverview({profile,today,open}: ReportProps) {
       <div className="cash-flow-filters" role="group" aria-label="Cash flow view">
         {views.map(([value,label])=><button type="button" key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{label}</button>)}
       </div>
-      <ErrorNote error={flow.error}/>{flow.isPending ? <Spinner/> : flow.data && <MonthlyCashFlow key={view} flow={flow.data} view={view} format={format}/>}
+      <ErrorNote error={flow.error}/>{flow.isPending ? <Skeleton shape="chart"/> : flow.data && <MonthlyCashFlow key={view} flow={flow.data} view={view} format={format}/>}
     </Card>
     <section className="menu-group plan-summary">
       <ErrorNote error={budgets.error ?? upcoming.error ?? savings.error}/>
@@ -191,7 +191,7 @@ export function DetailedReports({profile,today}:{profile:Profile;today:string}) 
         <><Field label="From"><input type="date" value={from} max={to||undefined} onChange={(e)=>setFrom(e.target.value)}/></Field>
           <Field label="To"><input type="date" value={to} min={from||undefined} onChange={(e)=>setTo(e.target.value)}/></Field></>}
     </div>
-    <ErrorNote error={current?.error}/>{invalid&&tab!=="review"?<Empty text="Choose a valid date range."/>:current?.isPending?<Spinner/>:null}
+    <ErrorNote error={current?.error}/>{invalid&&tab!=="review"?<Empty text="Choose a valid date range."/>:current?.isPending?<Skeleton/>:null}
     {tab==="cash-flow"&&flow.data&&<><div className="tile-grid">
       {([["Earned income",flow.data.totals.earned_income],["Expenses",flow.data.totals.expenses],["Net cash flow",flow.data.totals.net_change]]).map(([label,value])=><Card key={label} title={label} aside={<CreditCard size={18}/>}><p className="metric">{formatter(value)}</p></Card>)}
     </div><Card title="Daily expenses" className="stacked"><SpendingChart days={flow.data.series.length?flow.data.series.slice(-10).map((row)=>row.date):Array.from({length:7},(_,i)=>shiftDay(to,i-6))}

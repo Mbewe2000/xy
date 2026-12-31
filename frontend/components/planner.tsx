@@ -10,23 +10,25 @@ import { DateField, QuickForm, type QuickKind, SettlementForm } from "./forms";
 import { ScreenHeader } from "./mobile";
 import { MoneyIcon } from "./money-icon";
 import { SavingsProjects } from "./savings-projects";
-import { Action, Card, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, Status, str } from "./ui";
+import { Action, Card, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Skeleton, Status, str } from "./ui";
 
 const priorities = ["None","Low","Normal","High"].map((label,index)=>({value:String(index),label}));
-type Props = { profile: Profile; today: string; section?: string; selected?: string; open: (kind: QuickKind) => void };
+type Props = { profile: Profile; today: string; section?: string; selected?: string; origin: string; open: (kind: QuickKind) => void };
 const sections = [["", "Overview"], ["projects", "Projects"], ["savings-projects", "Savings projects"]];
 
-export function Planner({ profile, today, section = "", selected, open }: Props) {
+export function Planner({ profile, today, section = "", selected, open, origin }: Props) {
   if (selected && section === "projects") return <ProjectDetail key={selected} projectId={selected} today={today}/>;
   if (selected && section === "savings-projects") return <SavingsProjects key={selected} profile={profile} today={today} id={selected}/>;
   const [kind, label]: [QuickKind, string] = section === "projects" ? ["project", "New project"] : section === "savings-projects" ? ["savings-project", "New savings project"] : ["task", "Add task"];
+  const parent = origin === "/" ? "Home" : origin === "/calendar" ? "Calendar" :
+    origin.startsWith("/reports") ? "Analytics" : "Settings";
   return <div className="mobile-screen planner-screen">
-    <ScreenHeader title="Tasks & projects" back={["/", "Home"]}>
+    <ScreenHeader title="Tasks & projects" back={[origin, parent]}>
       <button className="create-button" aria-label={label} onClick={() => open(kind)}><Plus size={21}/></button>
     </ScreenHeader>
-    {!section && <ProjectRail open={open}/>}
     <nav className="segments" aria-label="Tasks and projects sections">{sections.map(([key,name])=>
         <AppLink inPlace key={key} href={"/tasks"+(key&&"/"+key)} aria-current={section===key ? "page" : undefined}>{name}</AppLink>)}</nav>
+    {!section && <ProjectRail open={open}/>}
     {section === "projects" ? <Projects/> : section === "savings-projects" ? <SavingsProjects profile={profile} today={today}/> : <TaskList today={today}/>}
   </div>;
 }
@@ -57,7 +59,7 @@ function TaskList({today, project}: { today:string; project?: string }) {
   const tasks = useApi<Page<Task>>(url("tasks/",{project,view:filter,page:String(page)}));
   const snapshot = useApi<Today>(API+"today/");
   return <Card title={project?"Project tasks":"Your tasks"} aside={!project&&<Select placeholder="All tasks" options={[{value:"inbox",label:"Inbox"},{value:"today",label:"Today"},{value:"upcoming",label:"Upcoming"},{value:"overdue",label:"Overdue"}]} value={filter} onChange={(value)=>{setFilter(value);setPage(1);}}/>}>
-    <ErrorNote error={tasks.error} />{tasks.isPending?<Spinner/>:tasks.data?.results.length?tasks.data.results.map((task)=>{
+    <ErrorNote error={tasks.error} />{tasks.isPending?<Skeleton shape="list"/>:tasks.data?.results.length?tasks.data.results.map((task)=>{
       const priority = snapshot.data?.priorities.includes(task.id) ?? false;
       const recurring = task.frequency !== "once";
       return <div className={"record-row"+(task.id===focus?" highlighted":"")} key={task.id}>
@@ -129,7 +131,7 @@ function Projects() {
       <span className="bank-card-top"><strong>{project.title}</strong><span>{project.deadline?niceDay(project.deadline):"No deadline"}</span></span>
       <span><span className="bank-card-balance">{project.tasks_completed}<span className="cents"> / {project.tasks_total} tasks</span></span>
         <progress max={Math.max(1,project.tasks_total)} value={project.tasks_completed} aria-label="Project progress"/></span>
-    </AppLink>)}</div>{list.isPending?<Spinner/>:!rows.length&&<Card><Empty text="No projects in this view."/></Card>}</>;
+    </AppLink>)}</div>{list.isPending?<Skeleton shape="list"/>:!rows.length&&<Card><Empty text="No projects in this view."/></Card>}</>;
 }
 
 function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
@@ -139,6 +141,7 @@ function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
   const refresh=useRefresh();
   const project=record.data;
   return <><AppLink href="/tasks/projects" className="inline-link"><ChevronLeft size={16}/>All projects</AppLink><ErrorNote error={record.error}/>
+    {record.isPending && <Skeleton shape="list"/>}
     {project&&<><Heading title={project.title} description={project.description||undefined}><div className="toolbar">
       <button className="button secondary" onClick={()=>setMode("edit")}>Edit project</button>
       <button className="button primary" disabled={project.status==="archived"} onClick={()=>setMode("add")}><Plus size={17}/>Add task</button>
@@ -206,7 +209,7 @@ export function Calendar({profile,today,open}:Pick<Props,"profile"|"today"|"open
       <h2>{active ? niceDay(active,{weekday:"long",month:"long",day:"numeric"}) : "This month"}</h2>
       {active && <button className="text-button" onClick={()=>setActive(null)}>Show month</button>}
     </div>
-    {calendar.isPending ? <Spinner/> : !calendar.error && <Card className="agenda-list">
+    {calendar.isPending ? <Skeleton shape="list"/> : !calendar.error && <Card className="agenda-list">
       {visibleDays.length && (!active || grouped.has(active)) ? visibleDays.map(day =>
         <section key={day}>
           {!active && <h3 className="day-label">{day === today ? "Today" : niceDay(day,{weekday:"long",month:"short",day:"numeric"})}</h3>}
@@ -240,7 +243,7 @@ export function Calendar({profile,today,open}:Pick<Props,"profile"|"today"|"open
 function CalendarTask({item,onClose}:{item:CalendarItem;onClose:()=>void}) {
   const data=useApi<Task>(API+"tasks/"+item.id+"/");
   const refresh=useRefresh();
-  return <><ErrorNote error={data.error}/>{data.isPending?<Spinner/>:data.data&&<>
+  return <><ErrorNote error={data.error}/>{data.isPending?<Skeleton/>:data.data&&<>
     <p className="form-intro">{niceDay(item.due)} · {human(data.data.frequency)}</p>
     <Action className="button secondary" checked={!!item.completed_at} run={async()=>{
       if(data.data?.frequency==="once") await write(API+"tasks/"+item.id+"/",{completed:!item.completed_at},{method:"PATCH"});

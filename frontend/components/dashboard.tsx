@@ -10,7 +10,7 @@ import type { Account, Commitment, Goal, Profile, Project, SafeToSpend, Task, To
 import { SettlementForm, type QuickKind } from "./forms";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji } from "./goal-emoji";
-import { Card, Empty, ErrorNote, Modal, Spinner, Status } from "./ui";
+import { Card, Empty, ErrorNote, Modal, Skeleton, Status } from "./ui";
 
 export function SpendingChart({ days, values, formatter }: { days: string[]; values: Record<string, number>; formatter: (amount: number) => string }) {
   const highest = Math.max(...days.map((day) => values[day] ?? 0), 1);
@@ -64,7 +64,7 @@ function HomeTaskCard({ data, loading, day, onAdd }: {
   return <Card title="Next task" className="home-task"
     aside={<AppLink href="/tasks" className="inline-link">View tasks <ChevronRight size={15}/></AppLink>}>
     <ErrorNote error={inbox.error} />
-    {loading || (useInbox && inbox.isPending) ? <Spinner/> : task ? (
+    {loading || (useInbox && inbox.isPending) ? <Skeleton/> : task ? (
       <AppLink className="record-row" href={"/tasks?focus=" + task.id}>
         <ClipboardList size={21} aria-hidden="true"/>
         <span className="row-label">
@@ -87,7 +87,7 @@ function HomePaymentRows({ items, day, loading, empty, format, onSelect, showSta
   onSelect: (item: Commitment) => void;
   showStatus?: boolean;
 }) {
-  if (loading) return <Spinner/>;
+  if (loading) return <Skeleton/>;
   if (!items.length) return <Empty text={empty}/>;
 
   return items.map(item => {
@@ -143,7 +143,7 @@ export function Dashboard({ profile, today, open, onMore }: {
         <span className="home-account-name">{account?.name ?? "Account"}</span>
         <AppLink href="/calendar" className="home-calendar" aria-label="Calendar"><CalendarDays size={19}/></AppLink>
       </header>
-      {accounts.isPending ? <Spinner/> : account ? <div className="balance-figures">
+      {accounts.isPending ? <Skeleton shape="balance"/> : account ? <div className="balance-figures">
         <strong aria-label={"Account balance " + format(account.balance)}>{format(account.balance)}</strong>
         {available && <button type="button" aria-label={"View Safe to Spend breakdown, " + format(available.daily_amount) + " today"}
           onClick={()=>setDetails(true)}>{format(available.daily_amount)}</button>}
@@ -162,9 +162,9 @@ export function Dashboard({ profile, today, open, onMore }: {
         aria-valuenow={profile.privacy_mode ? undefined : progress}>
         {Array.from({length:40},(_,index)=><i key={index} data-funded={!profile.privacy_mode && index < Math.round(progress*.4)}/>)}
       </div>
-    </AppLink> : savings.isPending ? <Spinner/> : <button className="home-goal" onClick={()=>open("goal")}><Plus size={17}/> Add savings goal</button>}
+    </AppLink> : savings.isPending ? <Skeleton/> : <button className="home-goal" onClick={()=>open("goal")}><Plus size={17}/> Add savings goal</button>}
     {(snapshot.data || snapshot.isPending) && <Card title="Bills due today or overdue" className="home-due-bills">
-      {snapshot.isPending ? <Spinner/> : billGroups.length ? billGroups.map(({ label, items })=>(
+      {snapshot.isPending ? <Skeleton/> : billGroups.length ? billGroups.map(({ label, items })=>(
         <section className="home-bill-group" key={label}>
           <h3>{label}</h3>
           <HomePaymentRows {...paymentRows} items={items} empty="" showStatus={false}/>
@@ -176,7 +176,7 @@ export function Dashboard({ profile, today, open, onMore }: {
     </Card>
     <Card title="Credit" className="home-credit" aside={<AppLink className="inline-link" href="/settings/loans">View loans <ChevronRight size={15}/></AppLink>}>
       <ErrorNote error={credit.error}/>
-      {credit.isPending ? <Spinner/> : credit.data && (Number(credit.data.owed_to_me) > 0 ?
+      {credit.isPending ? <Skeleton/> : credit.data && (Number(credit.data.owed_to_me) > 0 ?
         <div className="detail-line"><span>Owed to you</span><strong>{format(credit.data.owed_to_me)}</strong></div> :
         <Empty text="No money owed to you."/>)}
     </Card>

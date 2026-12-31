@@ -10,13 +10,12 @@ The local `planner_test` account has seeded records in PostgreSQL. Run `python m
 
 ## Connected views
 
-All three tabs (Tasks & projects, Home, and Money) are mounted on one page and the dock switches between them. Use `AppLink` and `navigate` from `lib/navigation.tsx` for links inside the workspace. They change the URL without a server request, so each tab keeps its section, filters, and scroll position. Settings and the Add new menu open from Home. Reports is a section of Home, and Calendar is a section of Money. On phones, dialogs become bottom sheets and `Amount` fields open the calculator keypad in `components/numpad.tsx`.
+The dock switches between Analytics, Home and Settings. Use `AppLink` and `navigate` from `lib/navigation.tsx` to preserve each tab’s section, filters and scroll position. Income, Expense and Transfer use the numeric keypad in `components/numpad.tsx`. Sheets fit their visible fields and scroll when the content exceeds the available height.
 
-- **Home** displays the backend calculation, spending, accounts, commitments, and task occurrences.
-- **Money** handles transactions and CSV export, provider search, transfers, recurring bills, payment matching, loans, budgets, savings allocations, receipts, forecasts, and reconciliation.
-- **Tasks, Projects, and Calendar** organize work and events with no impact on the ledger.
-- **Reports** displays the backend cash flow, budgets, upcoming movements, savings, task summaries, and reviews.
-- **Settings** manages preferences, email, sessions, authentication, CSV imports, and data export. **API tools** reads the live OpenAPI contract and can run planner operations that don’t have a dedicated screen.
+- **Analytics** shows cash flow, transaction history, budgets and detailed reviews. Budget management includes categories.
+- **Home** shows the balance, daily allowance, shortcuts, savings progress, payments, credit and tasks. Its calendar opens the agenda.
+- **Settings** manages accounts, bills, loans, savings, preferences, security, imports and downloads.
+- **Tasks & projects** opens from Settings or Home as a separate screen with its own sections. Work projects organize tasks. Savings projects link purchases to the ledger.
 
 The Next.js route handler forwards planner and Allauth requests to Django. The browser uses same-origin session cookies and CSRF. Django remains responsible for access control, custom categories, calculations, and mutations.
 

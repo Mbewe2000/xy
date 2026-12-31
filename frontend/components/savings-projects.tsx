@@ -9,7 +9,7 @@ import type { Allocation, Entry, Goal, Profile, PurchaseItem } from "@/lib/types
 import { AccountField, accountChoices, Amount, DateField, useAccounts } from "./forms";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
-import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Spinner, str } from "./ui";
+import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Skeleton, str } from "./ui";
 
 const goalsPath = "money/goals/";
 const itemsPath = "money/purchase-items/";
@@ -23,7 +23,7 @@ function SavingsProjectList({ profile }: { profile: Profile }) {
   const projects = useApi<Page<Goal>>(url(goalsPath, { kind: "project", page:String(page) }));
   return <>
     <ErrorNote error={projects.error}/>
-    {projects.isPending ? <Spinner/> : !projects.data?.results.length ? <Card><Empty text="No savings projects yet."/></Card> :
+    {projects.isPending ? <Skeleton shape="list"/> : !projects.data?.results.length ? <Card><Empty text="No savings projects yet."/></Card> :
       <div className="tile-grid">{projects.data.results.map(goal => <AppLink className="project-tile" key={goal.id} href={"/tasks/savings-projects/" + goal.id}>
         <div className="row between">{goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}<ArrowUpRight size={17}/></div>
         <h2>{goal.name}</h2>
@@ -48,7 +48,7 @@ function SavingsProject({ id, profile, today }: { id: string; profile: Profile; 
   return <>
     <AppLink href="/tasks/savings-projects" className="inline-link"><ChevronLeft size={16}/>All savings projects</AppLink>
     <ErrorNote error={goal.error ?? items.error}/>
-    {goal.isPending ? <Spinner/> : current && <>
+    {goal.isPending ? <Skeleton/> : current && <>
       <Heading title={current.name} description={current.due ? "Target date " + niceDay(current.due) : undefined}>
         <div className="toolbar wrap"><button className="button secondary" onClick={() => setAction("edit")}>Edit project</button>
           <button className="button primary" onClick={() => setAction("add")}><Plus size={17}/>Add item</button></div>
@@ -60,7 +60,7 @@ function SavingsProject({ id, profile, today }: { id: string; profile: Profile; 
           <button className="text-button" onClick={() => setAction("fund")}>Manage funds</button></Card>
       </div>
       <Card title="Shopping list" className="stacked">
-        {items.isPending ? <Spinner/> : !items.data?.results.length ? <Empty text="Add an item and its estimated price."/> :
+        {items.isPending ? <Skeleton/> : !items.data?.results.length ? <Empty text="Add an item and its estimated price."/> :
           items.data.results.map(item => <div className="record-row" key={item.id}>
             <button type="button" className="check-control" role="switch" aria-checked={item.purchased}
               aria-label={(item.purchased?"Undo purchase for ":"Record purchase for ")+item.name}

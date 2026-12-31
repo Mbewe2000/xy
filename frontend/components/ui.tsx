@@ -1,10 +1,17 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Loading, X } from "./icons";
-import { cloneElement, Component, isValidElement, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, X } from "./icons";
+import { cloneElement, Component, createContext, isValidElement, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, type Page } from "@/lib/api";
 
-export function Spinner() { return <Loading size={20} className="spinner" aria-label="Loading" />; }
+type SkeletonShape = "row" | "list" | "balance" | "inline" | "screen" | "chart";
+
+export function Skeleton({ shape = "row", label = "Loading" }: { shape?: SkeletonShape; label?: string }) {
+  return <span role="status" aria-label={label} className={"skeleton skeleton-" + shape}>
+    {shape !== "inline" && <><i/><i/><i/></>}
+  </span>;
+}
+
 export function ErrorNote({ error }: { error: unknown }) {
   return error ? <p className="notice error" role="alert"><CircleAlert size={17} />{error instanceof Error ? error.message : "Please try again."}</p> : null;
 }
@@ -84,7 +91,7 @@ export function Select({ options, name, placeholder, defaultValue, value, onChan
   const radioOptions = required ? options : choices;
   const compact = capsules ?? (name && !["account", "target", "destination", "entry", "biller"].includes(name)
     && options.length > 0 && radioOptions.length <= 4 && radioOptions.every(option => option.label.length <= 20));
-  if (compact) return <div className="option-capsules" role="radiogroup" aria-labelledby={labelledBy}>
+  if (compact) return <div className="option-capsules" data-count={radioOptions.length} role="radiogroup" aria-labelledby={labelledBy}>
     {radioOptions.map(choice =>
       <label key={choice.value}>
         <input type="radio" name={name} value={choice.value} checked={selected === choice.value}
@@ -128,7 +135,7 @@ function Dropdown({ options, name, placeholder, value, onChange, required, label
       const above = rect.top - top - 5;
       const limit = Math.min(5, Math.max(1, count));
       const rows = Math.max(1, Math.min(limit, Math.floor((Math.max(above, below) - popupChrome) / rowHeight)));
-      const width = Math.min(rect.width, right - left);
+      const width = Math.min(Math.max(192, rect.width), right - left);
       const height = Math.min(bottom - top, rows * rowHeight + popupChrome);
       const y = height > below && above > below ? rect.top - height - 5 : rect.bottom + 5;
       Object.assign(panel.style, {
@@ -219,7 +226,7 @@ function Dropdown({ options, name, placeholder, value, onChange, required, label
       <span className="select-option-label">{current?.icon}<span>{label}</span></span><ChevronDown size={13}/>
     </button>
     <div ref={popup} popover="manual" className="select-popup">
-      <button type="button" className="close-options" onClick={close} aria-label="Close options">Close <X size={13}/></button>
+      <button type="button" className="close-options" onClick={close} aria-label="Close options"><X size={13}/></button>
       <div role="listbox" id={id} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : "Options"}>
         {open && options.map((option, offset) => <button type="button" role="option" tabIndex={-1} key={option.value} id={id + "-" + offset}
           aria-selected={option.value === value} data-active={offset === index} onMouseDown={event => event.preventDefault()}
@@ -247,8 +254,14 @@ export function Action({ children, run, className = "button secondary", done, ch
     setState({ busy: true });
     try { await run(); setState({ busy: false, done: true }); }
     catch (error) { setState({ busy: false, error }); }
-  }}>{state.busy ? <Spinner /> : <>{checked !== undefined && <span className="toggle-track" aria-hidden="true"/>}{children}</>}</button><ErrorNote error={state.error} />{state.done && done && <span className="inline-done" role="status"><Check size={14} />{done}</span>}</span>;
+  }}>{state.busy ? <Skeleton shape="inline"/> : <>{checked !== undefined && <span className="toggle-track" aria-hidden="true"/>}{children}</>}</button><ErrorNote error={state.error} />{state.done && done && <span className="inline-done" role="status"><Check size={14} />{done}</span>}</span>;
 }
+export const Notify = createContext<(message: string) => void>(() => {});
+
+export function requestKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function Form({ children, run, submit = "Save", onSuccess, disabled = false, className = "" }: {
   className?: string; disabled?: boolean;
   children: ReactNode; run: (data: FormData, key: string) => Promise<unknown>; submit?: string; onSuccess?: () => void;
@@ -261,7 +274,7 @@ export function Form({ children, run, submit = "Save", onSuccess, disabled = fal
     const data = new FormData(event.currentTarget);
     setState({ busy: true });
     try {
-      key.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+      key.current ??= requestKey();
       await run(data, key.current);
       key.current = null;
       setState({ busy: false });
@@ -273,7 +286,7 @@ export function Form({ children, run, submit = "Save", onSuccess, disabled = fal
     }
   }
   return <form className={"form " + className} aria-busy={state.busy} onSubmit={handle}><div className="form-grid" inert={state.busy}>{children}</div><ErrorNote error={state.error} />
-    <footer className="form-actions"><button type="submit" disabled={state.busy || disabled} className="button primary">{state.busy ? <Spinner /> : submit}</button></footer></form>;
+    <footer className="form-actions"><button type="submit" disabled={state.busy || disabled} className="button primary">{state.busy ? <Skeleton shape="inline"/> : submit}</button></footer></form>;
 }
 export function Pager<T>({ data, page, setPage }: { data?: Page<T>; page: number; setPage: (page: number) => void }) {
   if (!data || (!data.next && !data.previous && page === 1)) return null;

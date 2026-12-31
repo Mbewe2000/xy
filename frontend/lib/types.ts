@@ -43,6 +43,7 @@ export interface Schedule extends RecordId {
   estimate: boolean; reminder_days: number | null; review_days: number | null; monthly_cost: string | null;
 }
 export interface Occurrence extends RecordId {
+  last_payment_account?: string | null;
   schedule: string; name: string; account: string | null; original_due: string; due: string; amount: string;
   kind: string; status: string; remaining: string; payment_status: string;
 }

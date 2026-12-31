@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  ArrowDownToLine, ChartPie, Code, FileUp, Loan, History, Landmark, ListTodo,
-  LogOut, SavingsGoal, Receipt as ReceiptIcon, Shield, Sliders, Person, Wallet,
+  ArrowDownToLine, Code, FileUp, Loan, Landmark, ListTodo,
+  SavingsGoal, Receipt as ReceiptIcon, Shield, Sliders,
 } from "./icons";
 import { useState } from "react";
 import { API, AUTH, ApiError, download, type Page, read, url, useApi, useRefresh, write } from "@/lib/api";
@@ -13,7 +13,7 @@ import { AccountField, accountChoices, type QuickKind, useAccounts } from "./for
 import { DetailedReports } from "./reports";
 import { FinanceSettings, financeSections } from "./money";
 import { MenuRow, ScreenHeader } from "./mobile";
-import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Modal, Pager, Select, Spinner, Status, str } from "./ui";
+import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Modal, Pager, Select, Skeleton, Status, str } from "./ui";
 
 type Envelope<T>={data:T;meta?:Record<string,string>};
 type Session = {id:number;user_agent:string;ip:string;is_current:boolean;created_at:number};
@@ -25,27 +25,22 @@ const moneySymbols = {
   bills: ReceiptIcon,
   loans: Loan,
   goals: SavingsGoal,
-  budgets: Wallet,
 };
 
 const preferences = [
   { key: "profile", title: "Preferences", icon: Sliders },
   { key: "security", title: "Password & security", icon: Shield },
   { key: "data", title: "Data & downloads", icon: ArrowDownToLine },
-  { key: "api", title: "API tools", icon: Code },
 ];
 
 type SettingsProps = {
-  profile: Profile; today: string; section?: string; open: (kind: QuickKind) => void; onSignOut: () => Promise<void>;
+  profile: Profile; today: string; section?: string; detail?: string; open: (kind: QuickKind) => void; onSignOut: () => Promise<void>;
 };
 
 const settingsGroups = [
-  { title: "Money", links: financeSections.map(({ key, title }) => ({ href: "/settings/" + key, title, icon: moneySymbols[key] })) },
-  { title: "Planning & history", links: [
-    { href: "/tasks", title: "Tasks & projects", icon: ListTodo },
-    { href: "/reports/transactions", title: "Transaction history", icon: History },
-    { href: "/reports/details", title: "Detailed reports", icon: ChartPie },
-  ] },
+  { title: "Money", links: financeSections.flatMap(({ key, title }) =>
+    key === "budgets" ? [] : [{ href: "/settings/" + key, title, icon: moneySymbols[key] }]) },
+  { title: "Planning", links: [{ href: "/tasks", title: "Tasks & projects", icon: ListTodo }] },
   { title: "App & privacy", links: preferences.map(({ key, ...item }) => ({ href: "/settings/" + key, ...item })) },
 ];
 
@@ -62,22 +57,22 @@ function SettingsMenu({ onSignOut }: Pick<SettingsProps, "onSignOut">) {
         </nav>
       </section>
     ))}
-    <Action className="button sign-out" run={onSignOut}><LogOut size={16} aria-hidden="true"/>Sign out</Action>
+    <Action className="button sign-out" run={onSignOut}>Sign out</Action>
   </div>;
 }
 
-export function AccountSettings({profile, today, section, open, onSignOut}: SettingsProps) {
+export function AccountSettings({profile, today, section, detail, open, onSignOut}: SettingsProps) {
   const legacy = usePlaceParam("tab");
   const tab = section ?? legacy;
   const refresh = useRefresh();
   const [saved, setSaved] = useState(false);
   const finance = financeSections.find(item => item.key === tab);
-  const title = tab === "reports" ? "Detailed reports" : preferences.find(item => item.key === tab)?.title;
-  if (finance) return <FinanceSettings section={finance} profile={profile} today={today} open={open}/>;
+  const title = tab === "reports" ? "Detailed reports" : tab === "api" ? "API tools" : preferences.find(item => item.key === tab)?.title;
+  if (finance) return <FinanceSettings section={finance} detail={detail} profile={profile} today={today} open={open}/>;
   if (!title) return <SettingsMenu onSignOut={onSignOut}/>;
   return <div className="mobile-screen settings-detail" onChange={() => setSaved(false)}>
     <ScreenHeader title={title} back={["/settings", "Settings"]}/>
-    {tab==="profile"&&<Card title="Profile & display" aside={<Person size={18}/>}>
+    {tab==="profile"&&<Card title="Profile & display">
       <p className="form-intro muted">{profile.username} · {profile.email}</p>
       <Form submit="Save preferences" onSuccess={()=>setSaved(true)} run={async(data)=>{
         await write(API+"me/",{first_name:str(data,"first_name"),last_name:str(data,"last_name"),timezone:str(data,"timezone"),
@@ -112,7 +107,7 @@ function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
   const refresh=useRefresh();
   const authenticator=mfa.data?.data.some((item)=>item.type==="totp");
   return <>
-    <div className="detail-grid"><Card title="Password" aside={<Shield size={18}/>}>
+    <div className="detail-grid"><Card title="Password">
       <h3 className="subheading">Confirm your identity</h3>
       <Form submit="Reauthenticate" run={async(data)=>{await write(AUTH+"auth/reauthenticate",{password:String(data.get("password")??"")});setFresh(true);}}>
         <Field label="Current password" wide><input name="password" type="password" autoComplete="current-password" required/></Field>
@@ -232,7 +227,7 @@ function ReceiptDownloads() {
   const files=useApi<Page<Receipt>>(url("money/receipts/",{page:String(page)}));
   return <Card title="Receipt downloads" className="stacked">
     <ErrorNote error={files.error}/>
-    {files.isPending?<Spinner/>:files.data?.results.length?files.data.results.map(file=><div className="detail-line" key={file.id}>
+    {files.isPending?<Skeleton/>:files.data?.results.length?files.data.results.map(file=><div className="detail-line" key={file.id}>
       <span>{file.filename}</span><Action run={()=>download(API+"money/receipts/"+file.id+"/download/",file.filename)}><ArrowDownToLine size={15}/>Download</Action>
     </div>):<Empty text="No receipts uploaded."/>}
     <Pager data={files.data} page={page} setPage={setPage}/>
@@ -248,7 +243,7 @@ function ApiTools() {
     .filter((method)=>["get","post","put","patch","delete"].includes(method)).map((method)=>({value:method.toUpperCase()+" "+path,label:method.toUpperCase()+" "+path})));
   const [method,template]=action.split(" ");
   return <Card title="Operations" aside={<Code size={18}/>}>
-    <ErrorNote error={schema.error}/>{schema.isPending&&<Spinner/>}
+    <ErrorNote error={schema.error}/>{schema.isPending&&<Skeleton/>}
     <p className="form-intro muted">Browse the planner API and run an operation in your current session. Write operations change your records.</p>
     <Form key={action} submit="Run API request" run={async(data,key)=>{
       const route=str(data,"path");

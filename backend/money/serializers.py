@@ -209,6 +209,7 @@ class ScheduleSerializer(ModelSerializer):
 
 
 class OccurrenceSerializer(ModelSerializer):
+    last_payment_account = serializers.UUIDField(read_only=True, allow_null=True)
     remaining = serializers.SerializerMethodField()
     payment_status = serializers.SerializerMethodField()
     name = serializers.CharField(source="schedule.name", read_only=True)
@@ -224,6 +225,7 @@ class OccurrenceSerializer(ModelSerializer):
             "account",
             "original_due",
             "due",
+            "last_payment_account",
             "amount",
             "status",
             "remaining",

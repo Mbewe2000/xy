@@ -12,7 +12,7 @@ import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
 import { ProviderLogo } from "./provider-logo";
 import { providerLogos } from "@/lib/provider-logos";
-import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Modal, nullable, Pager, Select, Spinner, Status, str } from "./ui";
+import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Modal, nullable, Pager, Select, Skeleton, Status, str } from "./ui";
 
 type Props = { profile: Profile; today: string; open: (kind: QuickKind) => void };
 export const financeSections = [
@@ -28,7 +28,7 @@ const nameFor = (accounts: Account[], id: string | null) => accounts.find((accou
 
 export function FinanceSettings({ section, ...props }: Props & { section: typeof financeSections[number] }) {
   return <div className="mobile-screen finance-screen">
-    <ScreenHeader title={section.title} back={["/settings", "Settings"]}>
+    <ScreenHeader title={section.title} back={section.key === "budgets" ? ["/reports/budgets", "Budgets"] : ["/settings", "Settings"]}>
       {section.key !== "goals" && <button className="create-button" aria-label={section.action} onClick={() => props.open(section.kind)}><Plus size={21}/></button>}
     </ScreenHeader>
     {section.key === "accounts" && <Accounts {...props}/>}
@@ -44,7 +44,7 @@ function Accounts({ profile, today, open }: Props) {
   const accountId = usePlaceParam("account");
   const rows = accounts.data?.results ?? [];
   const selected = rows.find(row => row.id === accountId);
-  if (accounts.isPending) return <Spinner/>;
+  if (accounts.isPending) return <Skeleton shape="list"/>;
   if (accounts.error) return <ErrorNote error={accounts.error}/>;
   if (selected) return <>
     <AppLink className="inline-link" href="/settings/accounts"><ChevronLeft size={15}/>All accounts</AppLink>
@@ -171,7 +171,7 @@ export function Transactions({ profile, today, open, preview = false }: Props & 
       </div>}
     </div>}
     <ErrorNote error={list.error ?? accounts.error ?? categories.error} />
-    {list.isPending ? <div className="table-loader"><Spinner /></div> : entries.length ? entries.slice(0, preview ? 3 : entries.length).map((entry, index) => {
+    {list.isPending ? <Skeleton shape="list"/> : entries.length ? entries.slice(0, preview ? 3 : entries.length).map((entry, index) => {
       const name = entry.payee || human(entry.kind);
       const group = entry.category ? labels.get(entry.category) : ["expense","income","refund"].includes(entry.kind) ? "Uncategorized" : human(entry.kind);
       return <div key={entry.id}>
@@ -198,7 +198,7 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
   const refresh = useRefresh();
   const entry = detail.data;
   return <Modal title={entry?.payee || "Transaction details"} onClose={onClose}>
-    <ErrorNote error={detail.error} />{detail.isPending ? <Spinner /> : entry && <>
+    <ErrorNote error={detail.error} />{detail.isPending ? <Skeleton /> : entry && <>
       <div className="detail-line"><span><MoneyIcon name={entry.payee} kind={entry.kind} category={categories.data?.results.find(row=>row.id===entry.category)?.name}/> {niceDay(entry.date)} · {human(entry.kind)}</span><strong>{format(profile, entry.amount)}</strong></div>
       {entry.reconciliation_reason && <p className="form-intro muted">{entry.reconciliation_reason}</p>}
       <div className="toolbar wrap">{!entry.voided_at && <>
@@ -271,7 +271,7 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
     </div>}
     <Card title={tab === "Payments" ? "Overdue & next 35 days" : tab === "By month" ? "Payment schedule" : "Recurring schedules"}>
       <ErrorNote error={payments.error ?? schedules.error ?? accounts.error}/>
-      {tab !== "Schedules" ? payments.isPending ? <Spinner/> : payments.data?.results.length ? payments.data.results.map(item => {
+      {tab !== "Schedules" ? payments.isPending ? <Skeleton shape="list"/> : payments.data?.results.length ? payments.data.results.map(item => {
         const incoming = item.kind === "income";
         const payable = item.status === "open" && Number(item.remaining) > 0;
         const partial = item.payment_status === "partially_paid";
@@ -281,7 +281,7 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
           balance={format(profile, item.remaining)} incoming={incoming} onDetails={() => setOccurrence(item)}
           onPay={payable ? () => setPayment({ id:item.id, type:"occurrence", label:item.name, account_id:item.account,
             due:item.due, amount:(incoming ? "" : "-") + item.remaining }) : undefined}/>;
-      }) : <Empty text="No payments due in this period."/> : schedules.isPending ? <Spinner/> :
+      }) : <Empty text="No payments due in this period."/> : schedules.isPending ? <Skeleton shape="list"/> :
         schedules.data?.results.length ? schedules.data.results.map(item =>
           <button className="record-row row-button" key={item.id} onClick={() => setSchedule(item)}>
             <MoneyIcon name={item.name} kind={item.kind} category={item.biller_category}/>
@@ -328,7 +328,7 @@ function LoanHistory({ loan, profile, onClose }: { loan: Loan; profile: Profile;
   const history = useApi<{id:string;entry_id:string;entry__date:string;amount:string;ended_at:string|null}[]>(API+"money/loans/"+loan.id+"/history/");
   return <Modal title={loan.counterparty} onClose={onClose}><div className="detail-line"><span>Original principal</span><strong>{format(profile,loan.principal)}</strong></div>
     <div className="detail-line"><span>Settled since tracking began</span><strong>{format(profile,loan.amount_settled)}</strong></div><ErrorNote error={history.error}/>
-    <h3 className="subheading">Payment history</h3>{history.isPending?<Spinner/>:history.data?.length?history.data.map((entry)=><AppLink key={entry.id}
+    <h3 className="subheading">Payment history</h3>{history.isPending?<Skeleton/>:history.data?.length?history.data.map((entry)=><AppLink key={entry.id}
       href={"/reports/transactions?focus=" + entry.entry_id} onClick={onClose} className="record-row">
       <LoanIcon/><span className="row-label">{niceDay(entry.entry__date)} {entry.ended_at && "· Reversed"}</span>
       <strong>{format(profile,entry.amount)}</strong><ChevronRight size={16}/></AppLink>):<Empty text="No payments recorded."/>}
@@ -349,7 +349,7 @@ function Loans({profile, today}: Pick<Props,"profile"|"today">) {
       <div><span>Owed to me</span><strong>{format(profile, totals.data.owed_to_me)}</strong></div>
     </div>}
     <Card title="Loan balances" aside={<AppLink className="inline-link" href="/reports/transactions?kind=loan">History <ChevronRight size={16}/></AppLink>}>
-      {rows.isPending ? <Spinner/> : rows.data?.results.length ? rows.data.results.map(loan => {
+      {rows.isPending ? <Skeleton shape="list"/> : rows.data?.results.length ? rows.data.results.map(loan => {
         const incoming = loan.direction === "owed_to_me";
         const settled = loan.status === "settled" || Number(loan.remaining) === 0;
         const due = loan.due < today ? "overdue" : loan.due === today ? "due_today" : "upcoming";
@@ -377,7 +377,7 @@ function Budgets({ profile, open, today }: Props) {
     <div className="menu-group"><MenuRow href="/reports/budgets" label="Budget performance" icon={<Wallet/>}/></div>
     <Card title="Budget limits" aside={<button className="inline-link text-button" onClick={() => setManaging(true)}>Categories</button>}>
       <ErrorNote error={list.error ?? categories.error}/>
-      {list.isPending ? <Spinner/> : list.data?.results.length ? list.data.results.map(budget => {
+      {list.isPending ? <Skeleton shape="list"/> : list.data?.results.length ? list.data.results.map(budget => {
         const name = names.get(budget.category) ?? "Category";
         return <button key={budget.id} className="record-row row-button" onClick={() => setEditing(budget)}>
           <MoneyIcon name={name}/>
@@ -427,7 +427,7 @@ function Goals({ profile, open }: Props) {
       <p className="metric">{format(profile,goal.progress.funded)}</p><p className="muted">of {format(profile,goal.target)}{goal.due?" · "+niceDay(goal.due):""}</p>
       <progress max={Number(goal.target) || 1} value={Math.min(Number(goal.target),Number(goal.progress.funded))} aria-label="Goal funded"/>
       {goal.kind === "project" ? <AppLink className="button secondary goal-action" href={"/tasks/savings-projects/"+goal.id}>Manage project savings <ArrowRight size={15}/></AppLink> : <button className="button secondary goal-action" onClick={()=>{setFundingPage(1);setChosen(goal);}}>Manage savings <ArrowRight size={15}/></button>}
-    </Card>)}</div>{list.isPending?<Spinner/>:!goals?.length&&<Card><Empty text="No savings goals yet."/></Card>}
+    </Card>)}</div>{list.isPending ? <Skeleton shape="list"/>:!goals?.length&&<Card><Empty text="No savings goals yet."/></Card>}
     <Pager data={list.data} page={page} setPage={setPage}/>
     {chosen&&<Modal title={chosen.name} onClose={()=>setChosen(null)}>
       <details className="edit-savings">
@@ -451,7 +451,7 @@ function Goals({ profile, open }: Props) {
       }}><Amount/><AccountField accounts={accountChoices(accounts.data?.results)}/><AccountField accounts={accountChoices(accounts.data?.results)} name="destination" label="Transfer to (optional)" required={false} value=""/></Form>
       <h3 className="subheading">Funding history</h3>
       <ErrorNote error={allocations.error}/>
-      {allocations.isPending && <Spinner/>}
+      {allocations.isPending && <Skeleton/>}
       {allocations.data?.results.length === 0 && <Empty text="No funding yet."/>}
       {allocations.data?.results.map((item)=><div key={item.id} className="detail-line">
         <span>{format(profile,item.amount)}<small>{niceDay(item.created_at.slice(0,10))} · {nameFor(accounts.data?.results??[],item.account)}

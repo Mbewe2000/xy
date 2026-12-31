@@ -1,7 +1,7 @@
 import csv
 
 from django.db import transaction
-from django.db.models import F, Q, Sum
+from django.db.models import F, OuterRef, Q, Subquery, Sum
 from django.db.models.deletion import RestrictedError
 from django.db.models.functions import Abs
 from django.http import StreamingHttpResponse
@@ -30,6 +30,7 @@ from .models import (
     Provider,
     Schedule,
     ScheduleKind,
+    Settlement,
 )
 
 
@@ -399,7 +400,13 @@ class ScheduleView(FinancialView):
 
 
 class OccurrenceView(FinancialView):
-    queryset = Occurrence.objects.select_related("schedule")
+    queryset = Occurrence.objects.select_related("schedule").annotate(
+        last_payment_account=Subquery(
+            Settlement.objects.filter(occurrence=OuterRef("pk"), ended_at__isnull=True)
+            .order_by("-created_at", "-pk")
+            .values("entry__account_id")[:1]
+        )
+    )
     serializer_class = dto.OccurrenceSerializer
     http_method_names = ["get", "patch", "delete", "head", "options"]
 
