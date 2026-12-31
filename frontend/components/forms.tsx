@@ -337,7 +337,8 @@ export function useRecordSettlement() {
     await write(API + "money/settlements/", { [item.type]: item.id, ...details }, { key });
     refresh();
     notify(item.label + (Number(item.amount) > 0 ? " · Receipt recorded" : " · Payment recorded"));
-    navigator.vibrate?.([28, 45, 18]);
+    // Some embedded browsers expose vibration but deny it at runtime.
+    try { navigator.vibrate?.([28, 45, 18]); } catch { /* The payment is already posted. */ }
   };
 }
 

@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Check, ChevronLeft, ChevronRight, CreditCard, ListFilter, Loan as LoanIcon, Plus, Search, Wallet } from "./icons";
+import { ChevronLeft, ChevronRight, CreditCard, ListFilter, Loan as LoanIcon, Plus, Search, Wallet } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
 import { AppLink, navigate, useFocusedRecord, usePlaceParam } from "@/lib/navigation";
 import { cash, human, monthRange, niceDay, shiftDay } from "@/lib/format";
-import type { Account, Allocation, Budget, Commitment, Entry, Forecast, Goal, Loan, Occurrence, Profile, Receipt, SafeToSpend, Schedule } from "@/lib/types";
-import { AccountField, accountChoices, Amount, budgetFields, BudgetOptions, categoryChoices, DateField, FREQUENCIES, opts, SettlementForm, type QuickKind, useAccounts, useCategories } from "./forms";
+import type { Account, Allocation, Budget, Entry, Forecast, Goal, Loan, Occurrence, Profile, Receipt, SafeToSpend, Schedule } from "@/lib/types";
+import { AccountField, accountChoices, Amount, budgetFields, BudgetOptions, categoryChoices, DateField, FREQUENCIES, opts, type QuickKind, useAccounts, useCategories } from "./forms";
 import { MenuRow, MonthPicker, ScreenHeader } from "./mobile";
+import { PaymentRow } from "./payment-row";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
 import { ProviderLogo } from "./provider-logo";
@@ -20,22 +21,24 @@ export const financeSections = [
   { key: "bills", title: "Bills & subscriptions", kind: "bill", action: "New bill" },
   { key: "loans", title: "Loans", kind: "loan", action: "New loan" },
   { key: "goals", title: "Savings goals", kind: "goal", action: "New goal" },
-  { key: "budgets", title: "Budgets & categories", kind: "budget", action: "New budget" },
 ] as const;
 
 const format = (profile: Profile, amount: number | string) => cash(amount, profile.currency, profile.privacy_mode);
 const nameFor = (accounts: Account[], id: string | null) => accounts.find((account) => account.id === id)?.name ?? "Unassigned";
 
-export function FinanceSettings({ section, ...props }: Props & { section: typeof financeSections[number] }) {
+export function FinanceSettings({ section, detail, ...props }: Props & { section: typeof financeSections[number]; detail?: string }) {
+  if (section.key === "loans" && detail === "history") return <div className="mobile-screen finance-screen">
+    <ScreenHeader title="Loan history" back={["/settings/loans", "Loans"]}/>
+    <Transactions {...props} loanHistory/>
+  </div>;
   return <div className="mobile-screen finance-screen">
-    <ScreenHeader title={section.title} back={section.key === "budgets" ? ["/reports/budgets", "Budgets"] : ["/settings", "Settings"]}>
+    <ScreenHeader title={section.title} back={["/settings", "Settings"]}>
       {section.key !== "goals" && <button className="create-button" aria-label={section.action} onClick={() => props.open(section.kind)}><Plus size={21}/></button>}
     </ScreenHeader>
     {section.key === "accounts" && <Accounts {...props}/>}
     {section.key === "bills" && <Bills {...props}/>}
     {section.key === "loans" && <Loans {...props}/>}
     {section.key === "goals" && <Goals {...props}/>}
-    {section.key === "budgets" && <Budgets {...props}/>}
   </div>;
 }
 
@@ -128,7 +131,14 @@ function Reconcile({ account, today, profile, onClose }: { account: Account; tod
   </Modal>;
 }
 
-export function Transactions({ profile, today, open, preview = false }: Props & { preview?: boolean }) {
+function transactionTone(entry: Entry) {
+  if (entry.voided_at || !Number(entry.amount)) return "neutral";
+  return Number(entry.amount) < 0 ? "debit" : "credit";
+}
+
+export function Transactions({ profile, today, open, preview = false, loanHistory = false, initialMonth = "" }: Props & {
+  preview?: boolean; loanHistory?: boolean; initialMonth?: string;
+}) {
   const initialAccount = usePlaceParam("account") ?? "";
   const initialKind = usePlaceParam("kind") ?? "";
   const [query, setQuery] = useState("");
@@ -136,11 +146,13 @@ export function Transactions({ profile, today, open, preview = false }: Props & 
   const [category, setCategory] = useState("");
   const [account, setAccount] = useState(initialAccount);
   const [status, setStatus] = useState("");
-  const [month, setMonth] = useState("");
+  const [selectedMonth, setMonth] = useState(initialMonth);
+  const month = preview ? initialMonth : selectedMonth;
+  const historyLink = "/reports/transactions" + (month ? "?month=" + month : "");
   const [page, setPage] = useState(1);
   const { selected, select: setSelected } = useFocusedRecord();
-  const period = preview ? { from: today.slice(0,8) + "01", to: today } : month ? monthRange(month) : {};
-  const path = url("money/transactions/", { page: String(page), q: query, account, kind, status, category_group: category, ...period });
+  const period = month ? monthRange(month) : preview ? { from: today.slice(0,8) + "01", to: today } : {};
+  const path = url("money/transactions/", { page: String(page), q: query, account, kind: loanHistory ? "loan" : kind, status: loanHistory ? "all" : status, category_group: category, ...period });
   const list = useApi<Page<Entry>>(path);
   const accounts = useAccounts();
   const categories = useCategories();
@@ -148,15 +160,15 @@ export function Transactions({ profile, today, open, preview = false }: Props & 
   const labels = new Map(choices.map(choice=>[choice.value,choice.label]));
   const entries = list.data?.results ?? [];
   const accountNames = new Map(accounts.data?.results.map(row => [row.id, row.name]));
-  const [filtering, setFiltering] = useState(Boolean(initialAccount || initialKind));
+  const [filtering, setFiltering] = useState(Boolean(initialAccount || initialKind || initialMonth));
   const filtered = Boolean(account || kind || category || status || month);
   function clearFilters() {
     setMonth(""); setKind(""); setAccount(""); setCategory(""); setStatus(""); setQuery(""); setPage(1);
-    if (initialAccount || initialKind) navigate("/reports/transactions", true);
+    if (initialAccount || initialKind || initialMonth) navigate("/reports/transactions", true);
   }
-  return <Card className="history-list" title={preview ? "Latest transactions" : "Transaction history"}
-    aside={preview && <AppLink className="inline-link" href="/reports/transactions">View all <ChevronRight size={15}/></AppLink>}>
-    {!preview && <div className={"toolbar filters entry-filters" + (filtering ? " open" : "")}><button type="button" className="icon-btn filter-toggle" aria-label="Filters" aria-expanded={filtering} data-filtered={filtered} onClick={() => setFiltering(!filtering)}><ListFilter size={18} /></button><label className="filter-search"><Search size={17} /><input aria-label="Search transactions" placeholder="Search name or category" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label>
+  return <Card className="history-list" title={loanHistory ? undefined : preview ? "Latest transactions" : "Transaction history"}
+    aside={preview && <AppLink className="inline-link" href={historyLink}>View all <ChevronRight size={15}/></AppLink>}>
+    {!preview && !loanHistory && <div className={"toolbar filters entry-filters" + (filtering ? " open" : "")}><button type="button" className="icon-btn filter-toggle" aria-label="Filters" aria-expanded={filtering} data-filtered={filtered} onClick={() => setFiltering(!filtering)}><ListFilter size={18} /></button><label className="filter-search"><Search size={17} /><input aria-label="Search transactions" placeholder="Search name or category" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></label>
       <Select placeholder="All accounts" value={account} onChange={(value)=>{setAccount(value);setPage(1);}}
         options={(accounts.data?.results ?? []).map(row=>({value:row.id,label:row.name + (row.closed_on ? " · Closed" : ""),
           icon:row.provider_key ? <ProviderLogo providerKey={row.provider_key}/> : undefined}))} />
@@ -176,13 +188,13 @@ export function Transactions({ profile, today, open, preview = false }: Props & 
       const group = entry.category ? labels.get(entry.category) : ["expense","income","refund"].includes(entry.kind) ? "Uncategorized" : human(entry.kind);
       return <div key={entry.id}>
         {!preview && entry.date !== entries[index - 1]?.date && <h3 className="day-label">{entry.date === today ? "Today" : niceDay(entry.date, { weekday: "short", day: "numeric", month: "short", year: entry.date.slice(0,4) !== today.slice(0,4) ? "numeric" : undefined })}</h3>}
-        <button className="record-row row-button entry-row" onClick={() => preview ? navigate("/reports/transactions?focus=" + entry.id) : setSelected(entry.id)}>
+        <button className="record-row row-button entry-row" onClick={() => preview ? navigate(historyLink + (month ? "&" : "?") + "focus=" + entry.id) : setSelected(entry.id)}>
           <MoneyIcon name={name} category={group} kind={entry.kind}/>
           <span className={"row-label" + (entry.voided_at ? " completed" : "")}><strong>{name}</strong><small>{[entry.voided_at && "Reversed", group, preview ? niceDay(entry.date) : accountNames.get(entry.account)].filter(Boolean).join(" · ")}</small></span>
-          <span className={"line-amount" + (Number(entry.amount) > 0 && !entry.voided_at ? " positive" : "")}>{format(profile, entry.amount)}</span>
+          <span className="line-amount" data-flow={transactionTone(entry)}>{format(profile, entry.amount)}</span>
         </button></div>;
-    }) : <><Empty text={preview ? "No transactions this month." : "No matching transactions."} />
-      {filtered || query ? <button className="button secondary" onClick={clearFilters}>Clear filters</button> :
+    }) : <><Empty text={loanHistory ? "No loan transactions yet." : preview ? "No transactions this month." : "No matching transactions."} />
+      {loanHistory ? null : filtered || query ? <button className="button secondary" onClick={clearFilters}>Clear filters</button> :
         <button className="button secondary" onClick={() => open("expense")}>Record expense</button>}</>}
     {!preview && <Pager data={list.data} page={page} setPage={setPage} />}
     {selected && <TransactionDetail id={selected} profile={profile} today={today} onClose={() => setSelected(null)} />}
@@ -199,7 +211,7 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
   const entry = detail.data;
   return <Modal title={entry?.payee || "Transaction details"} onClose={onClose}>
     <ErrorNote error={detail.error} />{detail.isPending ? <Skeleton /> : entry && <>
-      <div className="detail-line"><span><MoneyIcon name={entry.payee} kind={entry.kind} category={categories.data?.results.find(row=>row.id===entry.category)?.name}/> {niceDay(entry.date)} · {human(entry.kind)}</span><strong>{format(profile, entry.amount)}</strong></div>
+      <div className="detail-line"><span><MoneyIcon name={entry.payee} kind={entry.kind} category={categories.data?.results.find(row=>row.id===entry.category)?.name}/> {niceDay(entry.date)} · {human(entry.kind)}</span><strong data-flow={transactionTone(entry)}>{format(profile, entry.amount)}</strong></div>
       {entry.reconciliation_reason && <p className="form-intro muted">{entry.reconciliation_reason}</p>}
       <div className="toolbar wrap">{!entry.voided_at && <>
         <button className="button secondary" onClick={() => setMode("edit")}>Edit details</button>
@@ -229,25 +241,6 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
   </Modal>;
 }
 
-function PaymentRow({ name, kind, detail, status, balance, focused, onDetails, onPay, incoming }: {
-  name: string; kind: string; detail: string; status: string; balance: string; focused: boolean;
-  onDetails: () => void; onPay?: () => void; incoming: boolean;
-}) {
-  const action = incoming ? "Receive" : "Pay";
-  return <div className={"payment-row" + (focused ? " highlighted" : "")}>
-    <button className="record-row row-button" onClick={onDetails}>
-      <MoneyIcon name={name} kind={kind}/>
-      <span className="row-label"><strong>{name}</strong><small>{detail}</small></span>
-      {onPay ? <strong className="line-amount">{balance}</strong> : <PaymentBadge status={status}/>}
-      <ChevronRight size={15} className="disclosure"/>
-    </button>
-    {onPay && <div className="payment-options">
-      <PaymentBadge status={status}/>
-      <button className="button secondary" onClick={onPay} aria-label={action + " " + name}>{action}</button>
-    </div>}
-  </div>;
-}
-
 function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   const [tab, setTab] = useState("Payments");
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -255,11 +248,11 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   const focus = usePlaceParam("focus");
   const [occurrence, setOccurrence] = useState<Occurrence | null>(null);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
-  const [payment, setPayment] = useState<Commitment | null>(null);
   const range = tab === "By month" ? monthRange(month) : { from: today, to: shiftDay(today, 35), arrears: "true" };
   const payments = useApi<Page<Occurrence>>(tab !== "Schedules" ? url("money/occurrences/", {...range, page:String(page)}) : null);
   const schedules = useApi<Page<Schedule>>(tab === "Schedules" ? url("money/schedules/", {page:String(page)}) : null);
   const accounts = useAccounts();
+  const byId = new Map(accounts.data?.results.map(account => [account.id, account]));
   const refresh = useRefresh();
   return <>
     <div className="segments" role="group" aria-label="Bill views">
@@ -269,28 +262,28 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
     {tab === "By month" && <div className="budget-period">
       <MonthPicker value={month} onChange={value => { setMonth(value); setPage(1); }}/>
     </div>}
-    <Card title={tab === "Payments" ? "Overdue & next 35 days" : tab === "By month" ? "Payment schedule" : "Recurring schedules"}>
+    <h2 className="list-title">{tab === "Payments" ? "Overdue & next 35 days" : tab === "By month" ? "Payment schedule" : "Recurring schedules"}</h2>
+    <Card key={tab} className="compact-list">
       <ErrorNote error={payments.error ?? schedules.error ?? accounts.error}/>
       {tab !== "Schedules" ? payments.isPending ? <Skeleton shape="list"/> : payments.data?.results.length ? payments.data.results.map(item => {
-        const incoming = item.kind === "income";
-        const payable = item.status === "open" && Number(item.remaining) > 0;
-        const partial = item.payment_status === "partially_paid";
-        const status = partial && item.due <= today ? (item.due < today ? "overdue" : "due_today") : item.payment_status;
-        return <PaymentRow key={item.id} name={item.name} kind={item.kind} status={status} focused={focus === item.id}
-          detail={[niceDay(item.due), nameFor(accounts.data?.results ?? [], item.account), partial && status !== item.payment_status && "Partially paid"].filter(Boolean).join(" · ")}
-          balance={format(profile, item.remaining)} incoming={incoming} onDetails={() => setOccurrence(item)}
-          onPay={payable ? () => setPayment({ id:item.id, type:"occurrence", label:item.name, account_id:item.account,
-            due:item.due, amount:(incoming ? "" : "-") + item.remaining }) : undefined}/>;
+        const paid = item.payment_status === "paid" || (item.status === "open" && Number(item.remaining) === 0);
+        const status = paid ? "paid" : item.status !== "open" ? item.status : undefined;
+        const amount = status ? item.amount : item.remaining;
+        const accountId = paid ? item.last_payment_account ?? item.account : item.account;
+        return <PaymentRow key={item.id + ":" + item.remaining} profile={profile} today={today}
+          item={{ id:item.id, type:"occurrence", label:item.name, account_id:accountId,
+            due:item.due, amount:(item.kind === "income" ? "" : "-") + amount }}
+          account={accountId ? byId.get(accountId) : undefined} kind={item.kind} status={status}
+          focused={focus === item.id} onDetails={() => setOccurrence(item)}/>;
       }) : <Empty text="No payments due in this period."/> : schedules.isPending ? <Skeleton shape="list"/> :
         schedules.data?.results.length ? schedules.data.results.map(item =>
-          <button className="record-row row-button" key={item.id} onClick={() => setSchedule(item)}>
+          <button className="compact-row" key={item.id} onClick={() => setSchedule(item)}>
             <MoneyIcon name={item.name} kind={item.kind} category={item.biller_category}/>
-            <span className="row-label"><strong>{item.name}</strong><small>{human(item.kind)} · {human(item.frequency)}</small></span>
-            <span className="line-amount">{format(profile,item.amount)}</span><ChevronRight size={17}/>
+            <span className="compact-label"><strong>{item.name}</strong><small>{human(item.frequency)} · {item.account && byId.get(item.account)?.name || human(item.kind)}</small></span>
+            <span className="compact-price">{format(profile,item.amount)}</span><ChevronRight className="disclosure" size={14}/>
           </button>) : <Empty text="No schedules yet."/>}
       <Pager<Occurrence | Schedule> data={tab === "Schedules" ? schedules.data : payments.data} page={page} setPage={setPage}/>
     </Card>
-    {payment && <SettlementForm item={payment} today={today} onClose={()=>setPayment(null)} />}
     {occurrence && <Modal title={occurrence.name} onClose={()=>setOccurrence(null)}>
       <Form run={async(data)=>{await write(API+"money/occurrences/"+occurrence.id+"/",{date:str(data,"date"),amount:str(data,"amount"),status:str(data,"status"),account:nullable(data,"account")},{method:"PATCH"});await refresh();}} onSuccess={()=>setOccurrence(null)}>
         <DateField defaultValue={occurrence.due}/><Amount defaultValue={occurrence.amount}/><AccountField accounts={accountChoices(accounts.data?.results)} value={occurrence.account??""} required={false}/>
@@ -299,16 +292,24 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
       <RemoveRecord path={"money/occurrences/"+occurrence.id+"/"} label="Delete payment occurrence" description="This removes the scheduled occurrence. Posted payments stay in your ledger." onRemoved={()=>setOccurrence(null)}/>
     </Modal>}
     {schedule && <Modal title={schedule.name} onClose={()=>setSchedule(null)}>
-      {schedule.monthly_cost && <div className="detail-line"><span>Estimated monthly cost</span><strong>{format(profile,schedule.monthly_cost)}</strong></div>}
-      <Form submit="Replace future occurrences" run={async(data)=>{
-        const {id: _id, monthly_cost: _cost, ...fields} = schedule;
-        const {name,kind,biller_category,account,category,interval,estimate,reminder_days,review_days} = fields;
+      <div className="sheet-summary">
+        <MoneyIcon name={schedule.name} kind={schedule.kind} category={schedule.biller_category}/>
+        <span className="compact-label"><strong>{human(schedule.frequency)}</strong>
+          <small>{nameFor(accounts.data?.results ?? [], schedule.account)}</small></span>
+        {schedule.monthly_cost && <strong>{format(profile,schedule.monthly_cost)} / mo</strong>}
+      </div>
+      <Form className="editor-form" submit="Save future payments" run={async(data)=>{
+        const {name,kind,biller_category,account,category,interval,estimate,reminder_days,review_days} = schedule;
         await write(API+"money/schedules/"+schedule.id+"/replace-future/",{name,kind,biller_category,account,category,interval,estimate,reminder_days,review_days,
           amount:str(data,"amount"),starts_on:str(data,"date"),frequency:str(data,"frequency"),ends_on:nullable(data,"ends_on")});
         await refresh();
-      }} onSuccess={()=>setSchedule(null)}><DateField label="Change starting on" defaultValue={schedule.starts_on>today?schedule.starts_on:today}/><Amount defaultValue={schedule.amount}/>
-        <Field label="Repeat"><Select name="frequency" options={opts(FREQUENCIES)} defaultValue={schedule.frequency}/></Field><DateField name="ends_on" label="End date" defaultValue={schedule.ends_on??undefined} required={false}/></Form>
-      <div className="toolbar wrap">
+      }} onSuccess={()=>setSchedule(null)}>
+        <Amount defaultValue={schedule.amount}/>
+        <Field label="Repeat"><Select name="frequency" options={opts(FREQUENCIES)} defaultValue={schedule.frequency}/></Field>
+        <DateField label="Starting on" defaultValue={schedule.starts_on>today?schedule.starts_on:today}/>
+        <DateField name="ends_on" label="End date" defaultValue={schedule.ends_on??undefined} required={false}/>
+      </Form>
+      <div className="sheet-actions">
         <Action run={async()=>{await write(API+"money/schedules/"+schedule.id+"/cancel/");await refresh();setSchedule(null);}}>Cancel schedule</Action>
         <RemoveRecord path={"money/schedules/"+schedule.id+"/"} label="Delete schedule" description="This removes all occurrences of the schedule. Posted payments stay in your ledger." onRemoved={()=>setSchedule(null)}/>
       </div>
@@ -316,56 +317,53 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   </>;
 }
 
-function PaymentBadge({status}:{status:string}) {
-  return <span className={"payment-badge payment-"+status}>
-    {status==="upcoming" && <CalendarClock size={12} aria-hidden="true"/>}
-    {status==="paid" && <Check size={13} aria-hidden="true"/>}
-    {human(status)}
-  </span>;
-}
-
-function LoanHistory({ loan, profile, onClose }: { loan: Loan; profile: Profile; onClose:()=>void }) {
+function LoanHistory({ loan, profile, today, onClose }: { loan: Loan; profile: Profile; today: string; onClose:()=>void }) {
+  const [selected, setSelected] = useState<string | null>(null);
   const history = useApi<{id:string;entry_id:string;entry__date:string;amount:string;ended_at:string|null}[]>(API+"money/loans/"+loan.id+"/history/");
   return <Modal title={loan.counterparty} onClose={onClose}><div className="detail-line"><span>Original principal</span><strong>{format(profile,loan.principal)}</strong></div>
     <div className="detail-line"><span>Settled since tracking began</span><strong>{format(profile,loan.amount_settled)}</strong></div><ErrorNote error={history.error}/>
-    <h3 className="subheading">Payment history</h3>{history.isPending?<Skeleton/>:history.data?.length?history.data.map((entry)=><AppLink key={entry.id}
-      href={"/reports/transactions?focus=" + entry.entry_id} onClick={onClose} className="record-row">
-      <LoanIcon/><span className="row-label">{niceDay(entry.entry__date)} {entry.ended_at && "· Reversed"}</span>
-      <strong>{format(profile,entry.amount)}</strong><ChevronRight size={16}/></AppLink>):<Empty text="No payments recorded."/>}
+    <h3 className="subheading">Payment history</h3>{history.isPending?<Skeleton/>:history.data?.length?history.data.map(entry => <button key={entry.id} className="compact-row" onClick={() => setSelected(entry.entry_id)}>
+      <LoanIcon/><span className="compact-label">{niceDay(entry.entry__date)} {entry.ended_at && "· Reversed"}</span>
+      <strong data-flow={entry.ended_at ? "neutral" : loan.direction === "i_owe" ? "debit" : "credit"}>{format(profile,entry.amount)}</strong>
+    </button>) : <Empty text="No payments recorded."/>}
+    {selected && <TransactionDetail id={selected} profile={profile} today={today} onClose={() => setSelected(null)}/>}
     <RemoveRecord path={"money/loans/"+loan.id+"/"} label="Delete loan" description="The loan is removed from your plan. Posted payments and disbursements stay in your ledger." onRemoved={onClose}/>
   </Modal>;
 }
 function Loans({profile, today}: Pick<Props,"profile"|"today">) {
   const [page, setPage] = useState(1);
-  const [pay, setPay] = useState<Commitment | null>(null);
+  const accounts = useAccounts();
+  const byId = new Map(accounts.data?.results.map(account => [account.id, account]));
   const [history, setHistory] = useState<Loan | null>(null);
   const focus = usePlaceParam("focus");
   const rows = useApi<Page<Loan>>(url("money/loans/", {page:String(page)}));
   const totals = useApi<{i_owe:string; owed_to_me:string}>(API+"money/loans/totals/");
   return <>
-    <ErrorNote error={rows.error ?? totals.error}/>
+    <ErrorNote error={rows.error ?? totals.error ?? accounts.error}/>
     {totals.data && <div className="credit-summary">
       <div><span>I owe</span><strong>{format(profile, totals.data.i_owe)}</strong></div>
       <div><span>Owed to me</span><strong>{format(profile, totals.data.owed_to_me)}</strong></div>
     </div>}
-    <Card title="Loan balances" aside={<AppLink className="inline-link" href="/reports/transactions?kind=loan">History <ChevronRight size={16}/></AppLink>}>
+    <header className="list-heading">
+      <h2>Loan balances</h2>
+      <AppLink className="inline-link" href="/settings/loans/history">History</AppLink>
+    </header>
+    <Card className="compact-list">
       {rows.isPending ? <Skeleton shape="list"/> : rows.data?.results.length ? rows.data.results.map(loan => {
         const incoming = loan.direction === "owed_to_me";
         const settled = loan.status === "settled" || Number(loan.remaining) === 0;
-        const due = loan.due < today ? "overdue" : loan.due === today ? "due_today" : "upcoming";
-        return <PaymentRow key={loan.id} name={loan.counterparty} kind="loan" status={settled ? "paid" : due}
-          detail={(incoming ? "Owed to me" : "I owe") + " · " + niceDay(loan.due)}
-          balance={format(profile,loan.remaining)} focused={focus === loan.id} incoming={incoming} onDetails={() => setHistory(loan)}
-          onPay={settled ? undefined : () => setPay({id:loan.id, type:"loan", label:loan.counterparty, account_id:loan.account,
-            due:loan.due, amount:(incoming ? "" : "-") + loan.remaining})}/>;
+        return <PaymentRow key={loan.id + ":" + loan.remaining} profile={profile} today={today}
+          item={{ id:loan.id, type:"loan", label:loan.counterparty, account_id:loan.account, due:loan.due,
+            amount:(incoming ? "" : "-") + (settled ? loan.principal : loan.remaining) }}
+          account={byId.get(loan.account)} status={settled ? "paid" : undefined}
+          focused={focus === loan.id} onDetails={() => setHistory(loan)}/>;
       }) : <Empty text="No loans recorded."/>}
       <Pager data={rows.data} page={page} setPage={setPage}/>
     </Card>
-    {pay && <SettlementForm item={pay} today={today} onClose={() => setPay(null)}/>}
-    {history && <LoanHistory loan={history} profile={profile} onClose={() => setHistory(null)}/>}
+    {history && <LoanHistory loan={history} profile={profile} today={today} onClose={() => setHistory(null)}/>}
   </>;
 }
-function Budgets({ profile, open, today }: Props) {
+export function BudgetLimits({ profile, open, today }: Props) {
   const [page,setPage]=useState(1);
   const [managing,setManaging]=useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
@@ -374,7 +372,6 @@ function Budgets({ profile, open, today }: Props) {
   const categories=useCategories();
   const names = new Map(categoryChoices(categories.data?.results).map(item => [item.value, item.label]));
   return <>
-    <div className="menu-group"><MenuRow href="/reports/budgets" label="Budget performance" icon={<Wallet/>}/></div>
     <Card title="Budget limits" aside={<button className="inline-link text-button" onClick={() => setManaging(true)}>Categories</button>}>
       <ErrorNote error={list.error ?? categories.error}/>
       {list.isPending ? <Skeleton shape="list"/> : list.data?.results.length ? list.data.results.map(budget => {
@@ -422,12 +419,24 @@ function Goals({ profile, open }: Props) {
       <button onClick={() => open("goal")}>New goal</button>
       <button onClick={() => open("savings-project")}>New savings project</button>
     </div>
-    <ErrorNote error={list.error}/><div className="tile-grid">
-    {goals?.map((goal)=><Card key={goal.id} title={goal.name} aside={goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}>
-      <p className="metric">{format(profile,goal.progress.funded)}</p><p className="muted">of {format(profile,goal.target)}{goal.due?" · "+niceDay(goal.due):""}</p>
-      <progress max={Number(goal.target) || 1} value={Math.min(Number(goal.target),Number(goal.progress.funded))} aria-label="Goal funded"/>
-      {goal.kind === "project" ? <AppLink className="button secondary goal-action" href={"/tasks/savings-projects/"+goal.id}>Manage project savings <ArrowRight size={15}/></AppLink> : <button className="button secondary goal-action" onClick={()=>{setFundingPage(1);setChosen(goal);}}>Manage savings <ArrowRight size={15}/></button>}
-    </Card>)}</div>{list.isPending ? <Skeleton shape="list"/>:!goals?.length&&<Card><Empty text="No savings goals yet."/></Card>}
+    <ErrorNote error={list.error}/>
+    {list.isPending ? <Skeleton shape="list"/> : !goals?.length ? <Card><Empty text="No savings goals yet."/></Card> :
+      <Card className="compact-list">{goals.map(goal => {
+        const funded = Number(goal.progress.funded);
+        const target = Number(goal.target);
+        const percent = target ? Math.min(100, Math.round(funded / target * 100)) : 0;
+        const content = <>
+          {goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}
+          <span className="compact-label"><strong>{goal.name}</strong>
+            <small>{format(profile,funded)} of {format(profile,target)}{goal.due && " · " + niceDay(goal.due)}</small>
+            <progress max={100} value={percent} aria-label="Goal funded"/>
+          </span>
+          <span className="goal-percent">{!profile.privacy_mode && percent + "%"}</span>
+        </>;
+        return goal.kind === "project"
+          ? <AppLink key={goal.id} className="compact-row goal-row" href={"/tasks/savings-projects/"+goal.id}>{content}</AppLink>
+          : <button key={goal.id} className="compact-row goal-row" onClick={()=>{setFundingPage(1);setChosen(goal);}}>{content}</button>;
+      })}</Card>}
     <Pager data={list.data} page={page} setPage={setPage}/>
     {chosen&&<Modal title={chosen.name} onClose={()=>setChosen(null)}>
       <details className="edit-savings">

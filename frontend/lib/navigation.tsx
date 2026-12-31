@@ -11,11 +11,6 @@ let keepScroll = false;
 /** True once after a link that switches a section in place, so the page doesn't jump to the top. */
 export function takeKeepScroll() { const keep = keepScroll; keepScroll = false; return keep; }
 
-/** Where Home's card stack was when it was tapped, so the project cards can spread out from it. */
-let stack: DOMRect[] | null = null;
-export function leaveStack(element: Element) { stack = [...element.children].map((card) => card.getBoundingClientRect()); }
-export function takeStack() { const from = stack; stack = null; return from; }
-
 export function navigate(href: string, replace = false, inPlace = false) {
   const target = new URL(href, window.location.href);
   const next = target.pathname + target.search;

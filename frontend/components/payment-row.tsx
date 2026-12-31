@@ -106,7 +106,9 @@ export function PaymentRow({ item, profile, today, account, status, kind, focuse
         else onDetails?.();
       }}>
       <MoneyIcon name={item.label} kind={kind ?? item.type}/>
-      <span className="compact-label"><strong>{item.label}</strong><small>{info}</small></span>
+      <span className="compact-label"><strong>{item.label}</strong>
+        <small>{phase === "holding" ? "Keep holding · " + account?.name : info}</small>
+      </span>
       {phase === "saving" ? <Skeleton shape="inline" label="Recording payment"/> :
         <span className="compact-price">{cash(amount, profile.currency, profile.privacy_mode)}
           <i className="status-dot" data-state={state} role="img" aria-label={human(state)}/>

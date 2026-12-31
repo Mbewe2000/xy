@@ -1,16 +1,16 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, Flag, Folder, Plus } from "./icons";
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
-import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
-import { AppLink, navigate, takeStack, useFocusedRecord } from "@/lib/navigation";
+import { CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Flag, Folder, Plus } from "./icons";
+import { type CSSProperties, useRef, useState } from "react";
+import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
+import { AppLink, navigate, useFocusedRecord } from "@/lib/navigation";
 import { cash, dueLabel, human, niceDay, shiftDay } from "@/lib/format";
 import type { CalendarItem, Goal, PlannerEvent, Profile, Project, Task, Today } from "@/lib/types";
 import { DateField, QuickForm, type QuickKind, SettlementForm } from "./forms";
 import { ScreenHeader } from "./mobile";
 import { MoneyIcon } from "./money-icon";
 import { SavingsProjects } from "./savings-projects";
-import { Action, Card, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Skeleton, Status, str } from "./ui";
+import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Skeleton, Status, str } from "./ui";
 
 const priorities = ["None","Low","Normal","High"].map((label,index)=>({value:String(index),label}));
 type Props = { profile: Profile; today: string; section?: string; selected?: string; origin: string; open: (kind: QuickKind) => void };
@@ -37,7 +37,7 @@ const initials = (name: string) => name.trim().split(/\s+/).slice(0,2).map((word
 
 /** Active projects and savings projects as progress rings. */
 function ProjectRail({open}:Pick<Props,"open">) {
-  const projects = useApi<Page<Project>>(API+"projects/");
+  const projects = useCollection<Project>(API+"projects/");
   const savings = useApi<Page<Goal>>(url("money/goals/",{kind:"project"}));
   const rings = [
     ...(projects.data?.results??[]).filter((project)=>project.status==="active").map((project)=>({id:project.id,name:project.title,href:"/tasks/projects/"+project.id,done:project.tasks_completed,total:project.tasks_total,unit:"tasks"})),
@@ -52,86 +52,155 @@ function ProjectRail({open}:Pick<Props,"open">) {
 }
 
 function TaskList({today, project}: { today:string; project?: string }) {
-  const { focus, selected, select: setSelected } = useFocusedRecord();
-  const [filter,setFilter] = useState("");
-  const [page,setPage] = useState(1);
+  const { focus, selected, select } = useFocusedRecord();
+  const [filter, setFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [deleting, setDeleting] = useState<Task | null>(null);
+  const opened = useRef<HTMLDivElement | null>(null);
   const refresh = useRefresh();
-  const tasks = useApi<Page<Task>>(url("tasks/",{project,view:filter,page:String(page)}));
-  const snapshot = useApi<Today>(API+"today/");
-  return <Card title={project?"Project tasks":"Your tasks"} aside={!project&&<Select placeholder="All tasks" options={[{value:"inbox",label:"Inbox"},{value:"today",label:"Today"},{value:"upcoming",label:"Upcoming"},{value:"overdue",label:"Overdue"}]} value={filter} onChange={(value)=>{setFilter(value);setPage(1);}}/>}>
-    <ErrorNote error={tasks.error} />{tasks.isPending?<Skeleton shape="list"/>:tasks.data?.results.length?tasks.data.results.map((task)=>{
-      const priority = snapshot.data?.priorities.includes(task.id) ?? false;
-      const recurring = task.frequency !== "once";
-      return <div className={"record-row"+(task.id===focus?" highlighted":"")} key={task.id}>
-        {!recurring?<Action className="check-control" checked={!!task.completed_at} run={async()=>{await write(API+"tasks/"+task.id+"/",{completed:!task.completed_at},{method:"PATCH"});await refresh();}}><span className="sr-only">{task.completed_at?"Reopen ":"Complete "}{task.title}</span></Action>:
-          <AppLink href="/calendar" className="icon-btn" aria-label={"Open calendar for "+task.title}><CalendarDays size={18}/></AppLink>}
-        <button className={"row-label table-link"+(task.completed_at?" completed":"")} onClick={()=>setSelected(task.id)}><span><strong>{task.title}</strong><small>{dueLabel(task.due,today)}{recurring?" · "+human(task.frequency):""}</small></span></button>
-        {task.priority>0&&<Status tone={task.priority===3?"amber":"muted"} label={priorities[task.priority]?.label??"Priority"}/>}
-        <Action className={"icon-btn star"+(priority?" flagged":"")} run={async()=>{
-          const planned = snapshot.data?.priorities??[];
-          const next = priority ? planned.filter((id)=>id!==task.id):[...planned,task.id];
-          await write(API+"priorities/",{date:today,period:"daily",tasks:next},{method:"PUT"});await refresh();
-        }}><Flag size={17}/><span className="sr-only">{priority?"Remove daily priority":"Set daily priority"}</span></Action>
-        <button className="icon-btn" onClick={()=>setSelected(task.id)} aria-label={"Edit "+task.title}><ChevronRight size={17}/></button>
-      </div>;
-    }):<Empty text="No tasks in this view."/>}
-    <Pager data={tasks.data} page={page} setPage={setPage}/>
-    {selected&&<TaskDetail id={selected} today={today} onClose={()=>setSelected(null)}/>}
-  </Card>;
+  const tasks = useApi<Page<Task>>(url("tasks/", { project, view: filter, page: String(page) }));
+  const snapshot = useApi<Today>(API + "today/");
+  const daily = new Set(snapshot.data?.priorities);
+  const occurrences = new Map(snapshot.data?.tasks.map(item => [item.id, item]));
+
+  function reveal(row: HTMLDivElement) {
+    if (opened.current !== row) opened.current?.scrollTo({ left: 0 });
+    opened.current = row;
+  }
+
+  return <>
+    {!project && <div className="segments task-filters" role="group" aria-label="Task view">
+      {["", "inbox", "today", "upcoming", "overdue"].map(value =>
+        <button key={value} aria-pressed={filter === value} onClick={() => { setPage(1); setFilter(value); }}>
+          {value ? human(value) : "All"}
+        </button>)}
+    </div>}
+    <Card className="task-list" title={project ? "Project tasks" : "Your tasks"}>
+      <ErrorNote error={tasks.error || snapshot.error}/>
+      {tasks.isPending ? <Skeleton shape="list"/> : tasks.data?.results.length ? tasks.data.results.map(task => {
+        const occurrence = task.frequency === "once" ? undefined : occurrences.get(task.id);
+        const date = occurrence?.due ?? task.due;
+        const subtitle = [dueLabel(date, today), task.frequency !== "once" && human(task.frequency),
+          task.priority > 0 && priorities[task.priority]?.label].filter(Boolean).join(" · ");
+        const complete = Boolean(occurrence?.completed_at || task.completed_at);
+        return <div key={task.id} className={"task-swipe" + (task.id === focus ? " highlighted" : "")}
+          onPointerDown={event => reveal(event.currentTarget)}
+          onKeyDown={event => { if (event.key === "Escape") event.currentTarget.scrollTo({ left: 0 }); }}>
+          <div className="task-front">
+            <div className={"compact-label" + (complete ? " completed" : "")}>
+              <strong>{task.title}</strong><small>{subtitle}</small>
+            </div>
+            {daily.has(task.id) && <Flag size={14} aria-label="Daily priority"/>}
+            <button className="icon-btn" onClick={() => select(task.id)} aria-label={"Edit " + task.title}>
+              <Ellipsis size={19}/>
+            </button>
+          </div>
+          <div className="task-tools">
+            <TaskCompletion task={task} occurrence={occurrence} onDone={() => opened.current?.scrollTo({left:0})}/>
+            <button className="button danger" onClick={() => setDeleting(task)}>Delete</button>
+          </div>
+        </div>;
+      }) : <Empty text="No tasks in this view."/>}
+      <Pager data={tasks.data} page={page} setPage={setPage}/>
+    </Card>
+    {selected && <TaskDetail id={selected} today={today} snapshot={snapshot.data}
+      onDelete={setDeleting} onClose={() => select(null)}/>}
+    {deleting && <ConfirmDelete title={"Delete “" + deleting.title + "”?"}
+      description={deleting.frequency !== "once" ? "This removes the whole repeating series." : undefined}
+      onClose={() => setDeleting(null)} run={async () => {
+        await write(API+"tasks/"+deleting.id+"/", undefined, {method:"DELETE"});
+        if (selected === deleting.id) select(null);
+        refresh();
+      }}/>}
+  </>;
 }
 
-function TaskDetail({id,today,onClose}:{id:string;today:string;onClose:()=>void}) {
-  const refresh=useRefresh();
-  const task=useApi<Task>(API+"tasks/"+id+"/");
-  const projects=useApi<Page<Project>>(API+"projects/");
-  const [carry,setCarry]=useState(false);
-  const current=task.data;
-  return <Modal title={current?.title??"Task details"} onClose={onClose}><ErrorNote error={task.error??projects.error}/>
-    {current&&<><Form run={async(data)=>{
-      const due=nullable(data,"due");
-      const patch={title:str(data,"title"),priority:Number(str(data,"priority")),project_id:nullable(data,"project"),
-        ...(due!==current.due?{due}:{})};
-      await write(API+"tasks/"+id+"/",patch,{method:"PATCH"});await refresh();
-    }} onSuccess={onClose}><Field label="Title" wide><input name="title" defaultValue={current.title} required/></Field>
-      <DateField name="due" label="Due date" defaultValue={current.due??undefined} required={false}/>
-      <Field label="Project"><Select name="project" defaultValue={current.project_id??""} placeholder="Inbox" options={(projects.data?.results??[]).filter((p)=>p.status!=="archived"||p.id===current.project_id).map((p)=>({value:p.id,label:p.title}))}/></Field>
-      <Field label="Priority"><Select name="priority" options={priorities} defaultValue={String(current.priority)}/></Field>
-    </Form>
-      <div className="toolbar wrap">{!current.completed_at&&current.frequency==="once"&&<button className="button secondary" onClick={()=>setCarry(!carry)}>Carry forward</button>}
-        <Action className="button danger" run={async()=>{await write(API+"tasks/"+id+"/",undefined,{method:"DELETE"});await refresh();onClose();}}>Delete task</Action></div>
-      {carry&&<Form submit="Reschedule" run={async(data)=>{await write(API+"tasks/"+id+"/carry-forward/",{due:str(data,"due")});await refresh();}} onSuccess={onClose}><DateField name="due" label="New due date" defaultValue={shiftDay(today,1)}/></Form>}</>}
+function TaskCompletion({task, occurrence, onDone}: {task:Task; occurrence?:CalendarItem; onDone:()=>void}) {
+  const refresh = useRefresh();
+  const recurring = task.frequency !== "once";
+  if (recurring && !occurrence?.original_due) {
+    return <AppLink className="button" href="/calendar" onClick={onDone}>View dates</AppLink>;
+  }
+  const completed = Boolean(recurring ? occurrence?.completed_at : task.completed_at);
+  return <Action className="button task-complete" run={async () => {
+    const path = API + "tasks/" + task.id + "/";
+    if (recurring) await write(path + "occurrence/", {original_due:occurrence?.original_due, completed:!completed});
+    else await write(path, {completed:!completed}, {method:"PATCH"});
+    refresh();
+    onDone();
+  }}>{completed ? "Reopen" : "Complete"}</Action>;
+}
+
+function TaskDetail({id, today, snapshot, onDelete, onClose}: {
+  id:string; today:string; snapshot?:Today; onDelete:(task:Task)=>void; onClose:()=>void;
+}) {
+  const refresh = useRefresh();
+  const task = useApi<Task>(API + "tasks/" + id + "/");
+  const projects = useCollection<Project>(API + "projects/");
+  const [carry, setCarry] = useState(false);
+  const current = task.data;
+  const priority = snapshot?.priorities.includes(id) ?? false;
+  return <Modal title={current?.title ?? "Task details"} onClose={onClose}>
+    <ErrorNote error={task.error ?? projects.error}/>
+    {task.isPending && <Skeleton/>}
+    {current && <>
+      <Form className="editor-form" disabled={!projects.data} run={async data => {
+        const due = nullable(data,"due");
+        await write(API+"tasks/"+id+"/", { title:str(data,"title"), priority:Number(str(data,"priority")),
+          project_id:nullable(data,"project"), ...(due !== current.due ? {due} : {}) }, { method:"PATCH" });
+        refresh();
+      }} onSuccess={onClose}>
+        <Field label="Title" wide><input name="title" defaultValue={current.title} required/></Field>
+        <DateField name="due" label="Due date" defaultValue={current.due ?? undefined} required={false}/>
+        <Field label="Project"><Select name="project" capsules={false} defaultValue={current.project_id ?? ""} placeholder="Inbox"
+          options={(projects.data?.results ?? []).filter(p => p.status !== "archived" || p.id === current.project_id)
+            .map(p => ({value:p.id, label:p.title}))}/></Field>
+        <Field label="Priority" wide><Select name="priority" options={priorities} defaultValue={String(current.priority)}/></Field>
+      </Form>
+      {snapshot && <Action className="button daily-priority" checked={priority} run={async () => {
+        const planned = snapshot.priorities;
+        await write(API+"priorities/", { date:today, period:"daily", tasks:priority ? planned.filter(item => item !== id) : [...planned,id] }, {method:"PUT"});
+        refresh();
+      }}>Daily priority</Action>}
+      <div className="sheet-actions">
+        <TaskCompletion task={current} occurrence={snapshot?.tasks.find(item => item.id === id)} onDone={onClose}/>
+        {!current.completed_at && current.frequency === "once" &&
+          <button className="button" aria-expanded={carry} onClick={() => setCarry(!carry)}>Carry forward</button>}
+        <button className="button danger" onClick={() => onDelete(current)}>Delete task</button>
+      </div>
+      {carry && <Form submit="Reschedule" run={async data => {
+        await write(API+"tasks/"+id+"/carry-forward/", {due:str(data,"due")});
+        refresh();
+      }} onSuccess={onClose}><DateField name="due" label="New due date" defaultValue={shiftDay(today,1)}/></Form>}
+    </>}
   </Modal>;
 }
 
-/** Spreads the first cards out from Home's card stack while the rest of the page slides in beside them. */
-function spread(deck: HTMLElement, from: DOMRect[]) {
-  window.scrollTo(0,0);
-  const slide = {transform:"translateX("+innerWidth*.45+"px)",opacity:0};
-  const cards = [...deck.children] as HTMLElement[];
-  cards.forEach((card,index)=>{
-    const start = from[index], end = card.getBoundingClientRect();
-    card.animate([start?{transformOrigin:"0 0",transform:`translate(${start.left-end.left}px,${start.top-end.top}px) scale(${start.height/end.height})`}:slide,
-      {transformOrigin:"0 0",transform:"none"}],{duration:520,delay:index*35,fill:"backwards",easing:"cubic-bezier(.25,1.15,.4,1)"});
-  });
-  deck.closest(".panel")?.querySelectorAll(".page-heading,.tabs,.toolbar.filters").forEach((part)=>part.animate([slide,{}],{duration:380,easing:"cubic-bezier(.2,.8,.3,1)"}));
-}
-
 function Projects() {
-  const deck=useRef<HTMLDivElement>(null);
-  useLayoutEffect(()=>{
-    const from=takeStack();
-    // Waits for the page's scroll position to settle; this still runs before the first paint.
-    if(from&&!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(()=>{if(deck.current) spread(deck.current,from);});
-  },[]);
-  const [filter,setFilter]=useState("active");
-  const list=useApi<Page<Project>>(API+"projects/");
-  const rows=list.data?.results.filter((item)=>!filter||item.status===filter)??[];
-  return <><div className="toolbar filters"><Select placeholder="All statuses" options={[{value:"active",label:"Active"},{value:"completed",label:"Completed"},{value:"archived",label:"Archived"}]} value={filter} onChange={setFilter}/></div>
-    <ErrorNote error={list.error}/><div className="project-deck" ref={deck}>{rows.map((project,index)=><AppLink key={project.id} href={"/tasks/projects/"+project.id} className={"bank-card project-card tone-"+index%3}>
-      <span className="bank-card-top"><strong>{project.title}</strong><span>{project.deadline?niceDay(project.deadline):"No deadline"}</span></span>
-      <span><span className="bank-card-balance">{project.tasks_completed}<span className="cents"> / {project.tasks_total} tasks</span></span>
-        <progress max={Math.max(1,project.tasks_total)} value={project.tasks_completed} aria-label="Project progress"/></span>
-    </AppLink>)}</div>{list.isPending?<Skeleton shape="list"/>:!rows.length&&<Card><Empty text="No projects in this view."/></Card>}</>;
+  const [filter, setFilter] = useState("active");
+  const list = useCollection<Project>(API+"projects/");
+  const rows = list.data?.results.filter(item => !filter || item.status === filter) ?? [];
+  return <>
+    <div className="segments" role="group" aria-label="Project status">
+      {["", "active", "completed", "archived"].map(status =>
+        <button key={status} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status ? human(status) : "All"}</button>)}
+    </div>
+    <ErrorNote error={list.error}/>
+    <div className="project-deck" key={filter}>{rows.map(project => {
+      const percent = project.tasks_total ? Math.round(100 * project.tasks_completed / project.tasks_total) : 0;
+      return <AppLink key={project.id} href={"/tasks/projects/"+project.id} className="project-summary">
+        <span className="project-monogram">{initials(project.title)}</span>
+        <span className="compact-label"><strong>{project.title}</strong>
+          <small>{project.tasks_completed} of {project.tasks_total} tasks
+            {project.deadline && " · Due " + niceDay(project.deadline)}
+            {!filter && " · " + human(project.status)}</small>
+        </span>
+        <span className="goal-percent">{percent}%</span>
+        <progress max={100} value={percent} aria-label="Project progress"/>
+      </AppLink>;
+    })}</div>
+    {list.isPending ? <Skeleton shape="list"/> : !rows.length && <Card><Empty text="No projects in this view."/></Card>}
+  </>;
 }
 
 function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
@@ -140,13 +209,13 @@ function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
   const record=useApi<Project>(path);
   const refresh=useRefresh();
   const project=record.data;
-  return <><AppLink href="/tasks/projects" className="inline-link"><ChevronLeft size={16}/>All projects</AppLink><ErrorNote error={record.error}/>
+  return <div className="mobile-screen project-detail"><AppLink href="/tasks/projects" className="inline-link"><ChevronLeft size={16}/>All projects</AppLink><ErrorNote error={record.error}/>
     {record.isPending && <Skeleton shape="list"/>}
     {project&&<><Heading title={project.title} description={project.description||undefined}><div className="toolbar">
       <button className="button secondary" onClick={()=>setMode("edit")}>Edit project</button>
       <button className="button primary" disabled={project.status==="archived"} onClick={()=>setMode("add")}><Plus size={17}/>Add task</button>
     </div></Heading><div className="toolbar project-meta"><Status label={human(project.status)} tone="lilac"/><span>{project.tasks_completed} of {project.tasks_total} complete</span><span>{project.deadline?"Deadline "+niceDay(project.deadline):"No deadline"}</span></div>
-      <div className="sheet"><TaskList today={today} project={project.id}/></div>
+      <TaskList today={today} project={project.id}/>
       {mode==="add"&&<QuickForm kind="task" project={project.id} today={today} onClose={()=>setMode(null)}/>}
       {mode==="edit"&&<Modal title="Edit project" onClose={()=>setMode(null)}>
         <Form run={async(data)=>{await write(path,{title:str(data,"title"),description:str(data,"description"),deadline:nullable(data,"deadline"),status:str(data,"status")},{method:"PATCH"});await refresh();}} onSuccess={()=>setMode(null)}>
@@ -157,7 +226,7 @@ function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
       </Modal>}
       {mode==="delete"&&<Modal title="Delete this project?" onClose={()=>setMode(null)}><p className="muted form-intro">Its tasks will move to your inbox.</p>
         <Action className="button danger" run={async()=>{await write(path,undefined,{method:"DELETE"});await refresh();navigate("/tasks/projects", true);}}>Delete project</Action></Modal>}
-    </>}</>;
+    </>}</div>;
 }
 
 const months=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];

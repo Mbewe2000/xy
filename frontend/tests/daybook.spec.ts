@@ -118,14 +118,15 @@ test("account, expense, project and task can be created through forms", async ({
   await page.getByRole("button",{name:"Add task"}).click();
   await form.getByLabel("Title").fill("Browser task");
   await form.getByRole("button",{name:"Save",exact:true}).click();
-  await page.getByRole("switch",{name:"Complete Browser task"}).click();
+  await page.getByRole("button",{name:"Edit Browser task"}).click();
+  await form.getByRole("button",{name:"Complete", exact:true}).click();
   await expect(page.getByText("1 of 1 complete")).toBeVisible();
   await page.getByRole("link",{name:"All projects"}).click();
   await page.getByRole("navigation",{name:"Tasks and projects sections"}).getByRole("link",{name:"Overview",exact:true}).click();
   await page.getByRole("button",{name:"Add task",exact:true}).click();
   await form.getByLabel("Title").fill("Standalone browser task");
   await form.getByRole("button",{name:"Save",exact:true}).click();
-  await expect(page.getByRole("switch",{name:"Complete Standalone browser task"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Edit Standalone browser task"})).toBeVisible();
   await page.getByRole("link",{name:"Savings projects",exact:true}).click();
   await page.getByRole("button",{name:"New savings project"}).click();
   await form.getByLabel("Name",{exact:true}).fill("Browser workspace");

@@ -142,12 +142,6 @@
   .row-label strong { display:block; overflow-wrap:anywhere; font-size:12.5px; }
   .row-label small { font-size:11px; }
   .line-amount { white-space:nowrap; font-variant-numeric:tabular-nums; font-size:12.5px; }
-  .payment-context { display:flex; align-items:center; flex-wrap:wrap; gap:3px 7px; margin-top:2px; }
-  .payment-badge { display:inline-flex; align-items:center; gap:4px; padding:2px 6px; width:max-content;
-    border-radius:5px; background:var(--soft); color:var(--muted); font-size:10px; line-height:1.4; }
-  .payment-upcoming { background:transparent; color:var(--fg); box-shadow:inset 0 0 0 1px var(--line); }
-  .payment-due_today,.payment-overdue { background:var(--tint); color:var(--accent-strong); }
-  .payment-paid { background:transparent; color:var(--fg); padding:2px 0; font-size:12px; }
   .task-progress { display:flex; align-items:center; gap:10px; margin:1px 0 4px; color:var(--muted); font-size:11px; }
   progress { appearance:none; width:100%; height:7px; border:0; border-radius:10px; overflow:hidden; background:var(--tint); color:var(--fg); }
   progress::-webkit-progress-bar { background:var(--tint); } progress::-webkit-progress-value { background:var(--fg); border-radius:10px; }
@@ -172,8 +166,6 @@
   .bank-card.blank { align-items:center; justify-content:center; gap:8px; border:1.5px dashed var(--sub); background:none; color:var(--muted); }
   .bank-card.blank::before { content:none; }
   .project-deck { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:18px; }
-  .project-card { box-shadow:0 16px 30px -16px var(--tone); }
-  .project-card progress { width:100%; height:6px; margin-top:12px; --fg:var(--ink); --tint:#0000002b; }
   .bank-card-top { display:flex; justify-content:space-between; gap:12px; font-size:12.5px; }
   .bank-card-top strong { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bank-card-balance { font:29px/1.1 var(--heading); letter-spacing:-.045em; font-variant-numeric:tabular-nums; }
@@ -279,7 +271,6 @@
     text-align:left; border-bottom:1px solid transparent; }
   .cash-slice:hover,.cash-slice[aria-pressed="true"] { border-color:currentColor; }
   .cash-slice strong { font-variant-numeric:tabular-nums; }
-  .net-slice { margin-bottom:8px; }
   .slice-dot { width:10px; height:10px; border-radius:50%; background:var(--fg); }
   .month-details { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; }
   .month-details>div { display:grid; justify-items:start; align-content:start; gap:5px; padding:10px 16px; }
@@ -626,12 +617,8 @@
   .home-goal-progress { display:flex; justify-content:space-between; }
   .home-goal-progress i { flex:0 0 3px; height:30px; border-radius:2px; background:var(--line); }
   .home-goal-progress i[data-funded="true"] { background:#f3a525; }
-  .home-payments { position:relative; padding-top:25px; border-radius:24px; }
-  .home-payments::before { content:""; position:absolute; top:9px; left:50%; translate:-50%; width:32px; height:4px; border-radius:4px; background:var(--line); }
-  .home-task,.home-due-bills,.home-credit { border-radius:24px; }
+  .home-payments,.home-task,.home-due-bills,.home-credit { border-radius:24px; }
   .home-task .card-head,.home-due-bills .card-head,.home-credit .card-head { margin-bottom:7px; }
-  .home-bill-group + .home-bill-group { margin-top:9px; padding-top:9px; border-top:1px solid var(--line); }
-  .home-bill-group h3 { font-size:12px; color:var(--muted); }
 }
 @media (max-width:680px) {
   .reference-home { --line:#e7e8ef; --muted:#5c5b65; --soft:#edecf3; }

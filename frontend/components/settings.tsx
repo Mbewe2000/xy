@@ -38,8 +38,8 @@ type SettingsProps = {
 };
 
 const settingsGroups = [
-  { title: "Money", links: financeSections.flatMap(({ key, title }) =>
-    key === "budgets" ? [] : [{ href: "/settings/" + key, title, icon: moneySymbols[key] }]) },
+  { title: "Money", links: financeSections.map(({ key, title }) =>
+    ({ href: "/settings/" + key, title, icon: moneySymbols[key] })) },
   { title: "Planning", links: [{ href: "/tasks", title: "Tasks & projects", icon: ListTodo }] },
   { title: "App & privacy", links: preferences.map(({ key, ...item }) => ({ href: "/settings/" + key, ...item })) },
 ];
@@ -57,7 +57,7 @@ function SettingsMenu({ onSignOut }: Pick<SettingsProps, "onSignOut">) {
         </nav>
       </section>
     ))}
-    <Action className="button sign-out" run={onSignOut}>Sign out</Action>
+    <Action className="button danger sign-out" run={onSignOut}>Sign out</Action>
   </div>;
 }
 
@@ -125,7 +125,7 @@ function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
       <ErrorNote error={sessions.error}/>
       {sessions.data?.data.map((item)=><div className="detail-line" key={item.id}><span>{item.is_current?"This browser":"Other device"}<small>{item.ip} · {new Date(item.created_at*1000).toLocaleDateString()}</small></span>
         {item.is_current?<Status tone="green" label="Current"/>:<Action run={async()=>{await write(AUTH+"auth/sessions",{sessions:[item.id]},{method:"DELETE"});await refresh();}}>Revoke</Action>}</div>)}
-      <Action run={onSignOut}>Sign out</Action>
+      <Action className="button danger" run={onSignOut}>Sign out</Action>
     </Card></div>
     <div className="detail-grid stacked"><Card title="Email addresses">
       <ErrorNote error={emails.error}/>

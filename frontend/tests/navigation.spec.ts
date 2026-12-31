@@ -208,6 +208,38 @@ test("phone keypad records an expense", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("a tap opens bill options and a hold records the outstanding amount once", async ({page}) => {
+  await openPlanner(page, "/settings/bills", {
+    "money/occurrences": list([{id:"o1", name:"Internet", account:"a1", kind:"bill", status:"open",
+      due:day, payment_status:"partially_paid", amount:"80.00", remaining:"60.00"}]),
+  });
+  const bill = page.getByRole("button", {name:/Internet.*Main bank/});
+  await bill.click();
+  await expect(page.getByRole("dialog", {name:/Record payment/})).toBeVisible();
+  await page.getByRole("button", {name:"Close", exact:true}).click();
+  expect(posts).toHaveLength(0);
+  await bill.hover();
+  await page.mouse.down();
+  await expect.poll(() => posts.length).toBe(1);
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(posts).toEqual([{ path:"money/settlements", body:{occurrence:"o1", account:"a1", amount:"60.00", date:day} }]);
+});
+
+test("loan history stays in Settings", async ({page}) => {
+  await openPlanner(page, "/settings/loans");
+  const history = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/money/transactions/") && url.searchParams.get("kind") === "loan";
+  });
+  await page.getByRole("link", {name:"History", exact:true}).click();
+  await history;
+  await expect(title(page,"Loan history")).toBeVisible();
+  await expect(tab(page,"Settings")).toHaveAttribute("aria-current","page");
+  await page.getByRole("link", {name:"Back to Loans"}).click();
+  await expect(title(page,"Loans")).toBeVisible();
+});
+
 test("phone transfer records the selected destination", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPlanner(page, "/", {
@@ -309,10 +341,26 @@ test("account history, budgets and calendar are reachable from the three tabs", 
   await expect(page).toHaveURL(/\/reports\/transactions\?account=a1$/);
   await expect(tab(page, "Analytics")).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Budgets", exact: true }).click();
-  await page.getByRole("link", { name: "Manage budgets & categories" }).click();
-  await expect(title(page, "Budgets & categories")).toBeVisible();
-  await expect(tab(page, "Settings")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Budget limits" })).toBeVisible();
+  await page.getByRole("button", { name: "Categories", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Categories" })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page).toHaveURL(/\/reports\/budgets$/);
+  await expect(tab(page, "Analytics")).toHaveAttribute("aria-current", "page");
+  await tab(page, "Settings").click();
+  await expect(title(page, "Settings")).toBeVisible();
+  await expect(page).toHaveURL(/\/settings$/);
 });
+
+for (const oldPath of ["/settings/budgets", "/settings?tab=budgets"]) {
+  test(`old budget address ${oldPath} leaves Settings accessible`, async ({ page }) => {
+    await openPlanner(page, oldPath);
+    await expect(page).toHaveURL(/\/reports\/budgets$/);
+    await expect(page.getByRole("heading", { name: "Budget limits" })).toBeVisible();
+    await tab(page, "Settings").click();
+    await expect(title(page, "Settings")).toBeVisible();
+  });
+}
 
 const screens = [["home", "/"], ["reports", "/reports"], ["accounts", "/settings/accounts"], ["transactions", "/reports/transactions"], ["calendar", "/calendar"],
   ["bills", "/settings/bills"], ["loans", "/settings/loans"], ["goals", "/settings/goals"], ["budgets", "/reports/budgets"],

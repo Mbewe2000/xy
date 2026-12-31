@@ -53,8 +53,14 @@ export function Daybook() {
 }
 
 function Workspace() {
-  const pathname = screenPath(usePathname());
-  const query = useSearchParams().toString();
+  const path = usePathname();
+  const params = useSearchParams();
+  const legacyBudget = path === "/settings/budgets" || (path === "/settings" && params.get("tab") === "budgets");
+  const pathname = legacyBudget ? "/reports/budgets" : screenPath(path);
+  const query = legacyBudget ? "" : params.toString();
+  useEffect(() => {
+    if (legacyBudget) navigate("/reports/budgets", true);
+  }, [legacyBudget]);
   const client = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [quick, setQuick] = useState<QuickKind | null>(null);
@@ -121,8 +127,8 @@ function Workspace() {
   function tabHref(id: string) {
     const { path } = tabs.find((tab) => tab.id === id)!;
     const place = places[id];
-    // Return to where this tab was left. Home and the open tab go to their first screen.
-    return id === "home" || id === active || !place ? path : place.path + (place.query && "?" + place.query);
+    // Home and Settings always open at their roots. Analytics can resume a report.
+    return id !== "analytics" || id === active || !place ? path : place.path + (place.query && "?" + place.query);
   }
   function swipeStart(event: TouchEvent) {
     const { clientX: x, clientY: y } = event.touches[0];

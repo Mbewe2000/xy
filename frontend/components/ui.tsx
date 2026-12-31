@@ -135,7 +135,7 @@ function Dropdown({ options, name, placeholder, value, onChange, required, label
       const above = rect.top - top - 5;
       const limit = Math.min(5, Math.max(1, count));
       const rows = Math.max(1, Math.min(limit, Math.floor((Math.max(above, below) - popupChrome) / rowHeight)));
-      const width = Math.min(Math.max(192, rect.width), right - left);
+      const width = Math.min(rect.width < 132 ? 200 : rect.width, right - left);
       const height = Math.min(bottom - top, rows * rowHeight + popupChrome);
       const y = height > below && above > below ? rect.top - height - 5 : rect.bottom + 5;
       Object.assign(panel.style, {

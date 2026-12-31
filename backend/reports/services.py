@@ -86,10 +86,24 @@ def savings(user, start, end):
     from core.dates import today_for
 
     day = today_for(user)
-    goals = SavingsGoal.objects.filter(owner=user)
+    zone = ZoneInfo(user.timezone)
+    goals = SavingsGoal.objects.filter(owner=user).annotate(
+        period_added=Sum(
+            "allocations__amount",
+            filter=Q(
+                allocations__created_at__gte=datetime.combine(start, time.min, zone),
+                allocations__created_at__lt=datetime.combine(end + timedelta(days=1), time.min, zone),
+                allocations__released_at__isnull=True,
+            ),
+            default=ZERO,
+        )
+    )
     return {
         "series": [
-            {"id": row.pk, "label": row.name, "target": row.target, "due": row.due, **goal_progress(row, day)}
+            {
+                "id": row.pk, "label": row.name, "target": row.target, "due": row.due,
+                "period_added": row.period_added, **goal_progress(row, day),
+            }
             for row in goals.order_by("name", "pk")
         ]
     }

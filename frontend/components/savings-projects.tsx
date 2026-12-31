@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, ChevronLeft, Pencil, Plus, Trash } from "./icons";
+import { ChevronLeft, Pencil, Plus, Trash } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
 import { AppLink, navigate } from "@/lib/navigation";
@@ -24,11 +24,12 @@ function SavingsProjectList({ profile }: { profile: Profile }) {
   return <>
     <ErrorNote error={projects.error}/>
     {projects.isPending ? <Skeleton shape="list"/> : !projects.data?.results.length ? <Card><Empty text="No savings projects yet."/></Card> :
-      <div className="tile-grid">{projects.data.results.map(goal => <AppLink className="project-tile" key={goal.id} href={"/tasks/savings-projects/" + goal.id}>
-        <div className="row between">{goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}<ArrowUpRight size={17}/></div>
-        <h2>{goal.name}</h2>
-        <p>{goal.progress.items_purchased ?? 0} of {goal.progress.items_total ?? 0} purchased</p>
-        <strong>{cash(goal.target, profile.currency, profile.privacy_mode)} planned</strong>
+      <div className="project-deck">{projects.data.results.map(goal => <AppLink className="project-summary" key={goal.id} href={"/tasks/savings-projects/" + goal.id}>
+        {goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}
+        <span className="compact-label"><strong>{goal.name}</strong>
+          <small>{goal.progress.items_purchased ?? 0} of {goal.progress.items_total ?? 0} purchased</small></span>
+        <span className="compact-price">{cash(goal.target, profile.currency, profile.privacy_mode)}</span>
+        <progress max={goal.progress.items_total || 1} value={goal.progress.items_purchased ?? 0} aria-label="Shopping progress"/>
       </AppLink>)}</div>}
     <Pager data={projects.data} page={page} setPage={setPage}/>
   </>;

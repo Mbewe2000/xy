@@ -18,6 +18,28 @@ export function shiftDay(day: string, count: number) {
   return parsed.toISOString().slice(0, 10);
 }
 
+export const reportPresets = ["1D", "30D", "3M", "6M", "1Y", "Custom"] as const;
+export type ReportPreset = typeof reportPresets[number];
+
+/** The API includes both endpoints. Upcoming reports start at the anchor, others end there. */
+export function reportRange(preset: Exclude<ReportPreset, "Custom">, anchor: string, upcoming = false) {
+  if (preset === "1D") return { from: anchor, to: anchor };
+  if (preset === "30D") return upcoming
+    ? { from: anchor, to: shiftDay(anchor, 29) }
+    : { from: shiftDay(anchor, -29), to: anchor };
+
+  const months = { "3M": 3, "6M": 6, "1Y": 12 }[preset];
+  const boundary = new Date(anchor + "T12:00:00Z");
+  const day = boundary.getUTCDate();
+  // Move to day one first so a 31st cannot overflow into the following month.
+  boundary.setUTCMonth(boundary.getUTCMonth() + (upcoming ? months : -months), 1);
+  const target = monthRange(boundary.toISOString().slice(0, 7));
+  const last = Number(target.to.slice(-2));
+  if (upcoming) return { from: anchor, to: shiftDay(target.from, Math.min(day - 1, last) - 1) };
+  const atMonthEnd = anchor === monthRange(anchor.slice(0, 7)).to;
+  return { from: shiftDay(target.from, atMonthEnd ? last : Math.min(day, last)), to: anchor };
+}
+
 export function niceDay(day: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(day + "T12:00:00Z"));
 }

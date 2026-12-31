@@ -5,25 +5,47 @@ import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronRigh
 import { useState } from "react";
 import { API, type Page, url, useApi } from "@/lib/api";
 import { AppLink } from "@/lib/navigation";
-import { cash, dueLabel, niceDay } from "@/lib/format";
-import type { Account, Commitment, Goal, Profile, Project, SafeToSpend, Task, Today } from "@/lib/types";
-import { SettlementForm, type QuickKind } from "./forms";
+import { cash, dueLabel, monthRange, niceDay, shiftDay } from "@/lib/format";
+import type { CashFlow, Commitment, Goal, Profile, Project, SafeToSpend, Task, Today } from "@/lib/types";
+import { PaymentRow } from "./payment-row";
+import { type QuickKind, useAccounts } from "./forms";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji } from "./goal-emoji";
 import { Card, Empty, ErrorNote, Modal, Skeleton, Status } from "./ui";
 
-export function SpendingChart({ days, values, formatter }: { days: string[]; values: Record<string, number>; formatter: (amount: number) => string }) {
-  const highest = Math.max(...days.map((day) => values[day] ?? 0), 1);
-  return <div className="spending-chart" role="img" aria-label={days.map((day) => niceDay(day) + ": " + formatter(values[day] ?? 0)).join(", ")}>
+export function SpendingChart({ from, to, series, formatter }: {
+  from:string; to:string; series:CashFlow["series"]; formatter:(amount:number)=>string;
+}) {
+  const length = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+  const unit = length <= 10 ? "Daily" : length <= 70 ? "Weekly" : "Monthly";
+  const columns = [];
+  let index = 0;
+  // The API returns ordered activity days. Include empty periods and partial weeks.
+  for (let start = from; start <= to;) {
+    const end = unit === "Monthly" ? monthRange(start.slice(0,7)).to : shiftDay(start, unit === "Weekly" ? 6 : 0);
+    let amount = 0;
+    while (index < series.length && series[index].date <= end) {
+      amount += Number(series[index++].expenses);
+    }
+    const label = unit === "Monthly" ? niceDay(start, {month:"short"}) :
+      unit === "Weekly" ? niceDay(start, {day:"numeric",month:"numeric"}) : niceDay(start, {weekday:"short"});
+    columns.push({start, label, amount});
+    if (end >= to) break;
+    start = shiftDay(end, 1);
+  }
+  const highest = Math.max(...columns.map(col => col.amount), 1);
+  return <Card title={unit + " expenses"} className="stacked">
+    <div className="spending-chart" role="img" aria-label={columns.map(col => niceDay(col.start) + ": " + formatter(col.amount)).join(", ")}>
     <div className="chart-lines"><i /><i /><i /><i /></div>
-    {days.map((day, index) => (
-      <div className="chart-column" key={day}>
-        <div className="bar-area"><div title={formatter(values[day] ?? 0)} className={"bar" + (index === days.length - 1 ? " current" : "")}
-          style={{ height: Math.max(3, ((values[day] ?? 0) / highest) * 88) + "%" }} /></div>
-        <span>{niceDay(day, { weekday: "short" })}</span>
+    {columns.map(({start, label, amount}, i) => (
+      <div className="chart-column" key={start}>
+        <div className="bar-area"><div title={formatter(amount)} className={"bar" + (i === columns.length - 1 ? " current" : "")}
+          style={{ height: (amount ? Math.max(3, amount / highest * 88) : 0) + "%" }} /></div>
+        <span>{label}</span>
       </div>
     ))}
-  </div>;
+    </div>
+  </Card>;
 }
 
 function SpendingDetails({ safe, formatted, onClose }: { safe: SafeToSpend; formatted: (n: string | number) => string; onClose: () => void }) {
@@ -78,45 +100,12 @@ function HomeTaskCard({ data, loading, day, onAdd }: {
   </Card>;
 }
 
-function HomePaymentRows({ items, day, loading, empty, format, onSelect, showStatus = true }: {
-  items: Commitment[];
-  day: string;
-  loading: boolean;
-  empty: string;
-  format: (amount: number) => string;
-  onSelect: (item: Commitment) => void;
-  showStatus?: boolean;
-}) {
-  if (loading) return <Skeleton/>;
-  if (!items.length) return <Empty text={empty}/>;
-
-  return items.map(item => {
-    const overdue = item.due < day;
-    const dueToday = item.due === day;
-
-    return <button type="button" className="record-row row-button" key={item.id} onClick={()=>onSelect(item)}>
-      <MoneyIcon name={item.label} kind={item.type}/>
-      <span className="row-label">
-        <strong>{item.label}</strong>
-        {(!dueToday || showStatus) && <span className="payment-context">
-          {showStatus && overdue && <span className="payment-badge payment-overdue">Overdue</span>}
-          {dueToday ? <span className="payment-badge payment-due_today">Due today</span> : <small>{
-            item.due.slice(0, 4) === day.slice(0, 4) ? dueLabel(item.due, day) : niceDay(item.due, { day: "numeric", month: "short", year: "numeric" })
-          }</small>}
-        </span>}
-      </span>
-      <span className="line-amount">{format(Math.abs(Number(item.amount)))}</span>
-    </button>;
-  });
-}
-
 export function Dashboard({ profile, today, open, onMore }: {
   profile: Profile; today: string; open: (kind: QuickKind) => void; onMore: () => void;
 }) {
   const [details, setDetails] = useState(false);
-  const [payment, setPayment] = useState<Commitment | null>(null);
   const snapshot = useApi<Today>(API + "today/", 60_000);
-  const accounts = useApi<Page<Account>>(API + "money/accounts/");
+  const accounts = useAccounts();
   const savings = useApi<Page<Goal>>(url("money/goals/", {kind: "standard"}));
   const credit = useApi<{ owed_to_me: string }>(API + "money/loans/totals/");
   const active = accounts.data?.results.filter(account => !account.closed_on) ?? [];
@@ -126,13 +115,11 @@ export function Dashboard({ profile, today, open, onMore }: {
   const format = (amount: string | number) => cash(amount, profile.currency, profile.privacy_mode);
   const day = snapshot.data?.date ?? today;
   const payments = snapshot.data?.commitments.filter(item => Number(item.amount) < 0) ?? [];
-  const bills = payments.filter(item => item.type === "occurrence");
-  const billGroups = [
-    { label: "Overdue", items: bills.filter(item => item.due < day) },
-    { label: "Due today", items: bills.filter(item => item.due === day) },
-  ].filter(group => group.items.length);
+  const dueBills = payments.filter(item => item.type === "occurrence" && item.due <= day);
   const upcomingPayments = payments.filter(item => item.type === "loan" || item.due > day).slice(0, 4);
-  const paymentRows = { day, loading: snapshot.isPending, format, onSelect: setPayment };
+  const accountMap = new Map(accounts.data?.results.map(row => [row.id, row]));
+  const paymentRow = (item: Commitment) => <PaymentRow key={item.id + ":" + item.amount} item={item}
+    profile={profile} today={day} account={item.account_id ? accountMap.get(item.account_id) : undefined}/>;
   const goal = savings.data?.results[0];
   const progress = goal ? Math.round(Math.min(1, Math.max(0, Number(goal.progress.funded) / Number(goal.target))) * 100) : 0;
 
@@ -164,15 +151,10 @@ export function Dashboard({ profile, today, open, onMore }: {
       </div>
     </AppLink> : savings.isPending ? <Skeleton/> : <button className="home-goal" onClick={()=>open("goal")}><Plus size={17}/> Add savings goal</button>}
     {(snapshot.data || snapshot.isPending) && <Card title="Bills due today or overdue" className="home-due-bills">
-      {snapshot.isPending ? <Skeleton/> : billGroups.length ? billGroups.map(({ label, items })=>(
-        <section className="home-bill-group" key={label}>
-          <h3>{label}</h3>
-          <HomePaymentRows {...paymentRows} items={items} empty="" showStatus={false}/>
-        </section>
-      )) : <Empty text="No bills or subscriptions due today or overdue."/>}
+      {snapshot.isPending ? <Skeleton/> : dueBills.length ? dueBills.map(paymentRow) : <Empty text="No bills or subscriptions due today or overdue."/>}
     </Card>}
     <Card title="Upcoming payments" className="home-payments" aside={<AppLink className="inline-link" href="/settings/bills">View all <ChevronRight size={15}/></AppLink>}>
-      <HomePaymentRows {...paymentRows} items={upcomingPayments} empty="No other payments due this week."/>
+      {snapshot.isPending ? <Skeleton/> : upcomingPayments.length ? upcomingPayments.map(paymentRow) : <Empty text="No other payments due this week."/>}
     </Card>
     <Card title="Credit" className="home-credit" aside={<AppLink className="inline-link" href="/settings/loans">View loans <ChevronRight size={15}/></AppLink>}>
       <ErrorNote error={credit.error}/>
@@ -182,6 +164,5 @@ export function Dashboard({ profile, today, open, onMore }: {
     </Card>
     {(snapshot.data || snapshot.isPending) && <HomeTaskCard data={snapshot.data} loading={snapshot.isPending} day={day} onAdd={()=>open("task")}/>}
     {details && available && <SpendingDetails safe={available} formatted={format} onClose={()=>setDetails(false)}/>}
-    {payment && <SettlementForm item={payment} today={day} onClose={()=>setPayment(null)}/>}
   </div>;
 }
