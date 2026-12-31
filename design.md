@@ -12,7 +12,9 @@ Keep three stable dock destinations in this order.
 | Home | Keep the balance and daily allowance, Income, Expense, Transfer, More, savings, unpaid bills, upcoming payments, credit and tasks. Add a small calendar button opening a chronological agenda. |
 | Settings | Grouped management menu for accounts, bills and subscriptions, loans, savings, tasks and projects, profile, security and data. Include closed accounts, account-specific history, forecasts, funding and payments. Keep imports, receipts and downloads here. |
 
-Quick actions open bottom sheets. Keep Income, Expense and Transfer directly on Home. More is a plain list with Bill or subscription, Loan, Savings goal, Budget, Account and Project. The calendar button sits in the top right of the balance card, leaving the account name centered.
+Render Income, Expense, Transfer and More from `frontend/components/quick-actions.tsx` in one evenly spaced row. Center each monochrome icon in a 48 px soft gray circle with its label underneath. The whole button opens a bottom sheet. More is a plain list with Bill or subscription, Loan, Savings goal, Budget, Account and Project. The calendar button sits in the top right of the balance card, leaving the account name centered.
+
+Tapping the daily amount opens the same Safe to spend breakdown used in account details. Lead with today's allowance and a short explanation. Use Django's amounts and cycle dates. Separate overdue payments, payments due from today through cycle end and savings into expandable rows. Show any shortfall in red, and keep spending already included in the balance outside the calculation.
 
 ## Screen map
 
@@ -64,7 +66,7 @@ The Settings dock button always opens the Settings menu. Home opens the dashboar
 
 ## Artwork
 
-Use the shared `frontend/components/icons.tsx` for monochrome interface symbols, including the dock, quick actions, forms, calendar and Settings. This web app uses a local subset of [Framework7 Icons](https://github.com/framework7io/framework7-icons) with its [MIT license](frontend/public/framework7-LICENSE.txt). Keep icon backgrounds transparent and use the surrounding text color.
+Use the shared `frontend/components/icons.tsx` for monochrome interface symbols, including the dock, quick actions, forms, calendar and Settings. This web app uses a local subset of [Framework7 Icons](https://github.com/framework7io/framework7-icons) with its [MIT license](frontend/public/framework7-LICENSE.txt). Keep the symbols transparent and use the surrounding text color. Only the Home shortcut row adds circular backgrounds to these four actions.
 
 Use the shared `MoneyIcon` component for merchant and category matching. Match known service names first, then use the most specific local illustration available and fall back to a receipt. See the [service sources](frontend/public/services/SOURCES.md). The 25 transparent 3D illustrations live under `frontend/public/art` and `frontend/public/goal-icons`. Keep the original goal identifiers so saved selections work without a database migration.
 

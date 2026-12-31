@@ -1,26 +1,21 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useIsFetching, useQueryClient } from "@tanstack/react-query";
-import { ChartPie, Folder, House, Landmark, Loan, Receipt, SavingsGoal, Settings, Wallet } from "./icons";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, type CSSProperties, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { API, AUTH, ApiError, useApi, write } from "@/lib/api";
 import { dayKey } from "@/lib/format";
-import { AppLink, navigate, type Place, PlaceContext, takeKeepScroll } from "@/lib/navigation";
+import { Dock, dockTabs, type DockTab } from "./navigation";
+import { navigate, type Place, PlaceContext, takeKeepScroll } from "@/lib/navigation";
 import type { Profile } from "@/lib/types";
 import { AuthScreen, Brand } from "./auth";
 import { Dashboard } from "./dashboard";
 import { Reports } from "./reports";
 import { Calendar, Planner } from "./planner";
 import { AccountSettings } from "./settings";
-import { QuickForm, type QuickKind } from "./forms";
-import { Boundary, ErrorNote, Modal, Notify, Skeleton } from "./ui";
+import { QuickActionSheet, type QuickAction } from "./quick-actions";
+import { Boundary, ErrorNote, Notify, Skeleton } from "./ui";
 
-const tabs = [
-  { id: "analytics", path: "/reports", name: "Analytics", icon: ChartPie },
-  { id: "home", path: "/", name: "Home", icon: House },
-  { id: "settings", path: "/settings", name: "Settings", icon: Settings },
-];
 // Resolve bookmarked Money pages before choosing the active tab.
 function screenPath(path: string) {
   const [, route, section] = path.split("/");
@@ -35,15 +30,6 @@ function tabFor(path: string) {
   if (route === "tasks" || route === "projects") return "planner";
   return route === "reports" ? "analytics" : route === "settings" ? "settings" : "home";
 }
-
-const moreActions = [
-  { key: "bill", label: "Bill or subscription", icon: Receipt },
-  { key: "loan", label: "Loan", icon: Loan },
-  { key: "goal", label: "Savings goal", icon: SavingsGoal },
-  { key: "budget", label: "Budget", icon: Wallet },
-  { key: "account", label: "Account", icon: Landmark },
-  { key: "project", label: "Project", icon: Folder },
-] as const;
 
 export function Daybook() {
   const [client] = useState(() => new QueryClient({ defaultOptions: {
@@ -62,8 +48,7 @@ function Workspace() {
     if (legacyBudget) navigate("/reports/budgets", true);
   }, [legacyBudget]);
   const client = useQueryClient();
-  const [addOpen, setAddOpen] = useState(false);
-  const [quick, setQuick] = useState<QuickKind | null>(null);
+  const [quick, selectQuick] = useState<QuickAction | null>(null);
   const [feedback, setFeedback] = useState("");
   const profileQuery = useApi<Profile>(API + "me/");
   const unauthorized = profileQuery.error instanceof ApiError && [401, 403].includes(profileQuery.error.status);
@@ -72,10 +57,10 @@ function Workspace() {
   const active = tabFor(pathname);
   const [places, setPlaces] = useState<Record<string, Place>>({});
   if (places[active]?.path !== pathname || places[active].query !== query) setPlaces({ ...places, [active]: { path: pathname, query } });
-  const dockIndex = tabs.findIndex(tab => tab.id === active);
+  const dockIndex = dockTabs.findIndex(tab => tab.id === active);
   const [trail, setTrail] = useState({ active, direction: 0, plannerOrigin: "/settings" });
   if (trail.active !== active) {
-    const previous = tabs.findIndex(tab => tab.id === trail.active);
+    const previous = dockTabs.findIndex(tab => tab.id === trail.active);
     setTrail({
       active,
       direction: previous < 0 || dockIndex < 0 ? 0 : Math.sign(dockIndex - previous),
@@ -114,7 +99,6 @@ function Workspace() {
   }
 
   const today = dayKey(new Date(), profile.timezone);
-  const selectQuick = (kind: QuickKind) => { setAddOpen(false); setQuick(kind); };
   function panel(path: string) {
     const [route = "", key, detail] = path.split("/").filter(Boolean);
     if (route === "calendar") return <Calendar profile={profile!} today={today} open={selectQuick}/>;
@@ -122,10 +106,9 @@ function Workspace() {
       section={route === "projects" ? "projects" : key} selected={route === "projects" ? key : detail} open={selectQuick} />;
     if (route === "settings") return <AccountSettings section={key} detail={detail} open={selectQuick} profile={profile!} today={today} onSignOut={signOut} />;
     if (route === "reports") return <Reports section={key} open={selectQuick} profile={profile!} today={today}/>;
-    return <Dashboard profile={profile!} today={today} open={selectQuick} onMore={()=>setAddOpen(true)}/>;
+    return <Dashboard profile={profile!} today={today} open={selectQuick}/>;
   }
-  function tabHref(id: string) {
-    const { path } = tabs.find((tab) => tab.id === id)!;
+  function tabHref({ id, path }: DockTab) {
     const place = places[id];
     // Home and Settings always open at their roots. Analytics can resume a report.
     return id !== "analytics" || id === active || !place ? path : place.path + (place.query && "?" + place.query);
@@ -140,13 +123,13 @@ function Workspace() {
     swipe.current = null;
     if (!start || dockIndex < 0) return;
     const x = event.changedTouches[0].clientX - start.x, y = event.changedTouches[0].clientY - start.y;
-    const next = tabs[dockIndex - Math.sign(x)];
-    if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next.id));
+    const next = dockTabs[dockIndex - Math.sign(x)];
+    if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next));
   }
   return <div className="workspace" data-screen={view || "home"}>
     <Notify value={setFeedback}>
     <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
-      {tabs.map(({ id, path }) => {
+      {dockTabs.map(({ id, path }) => {
         const place = places[id] ?? { path, query: "" };
         return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
           <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
@@ -159,20 +142,10 @@ function Workspace() {
       </div>}
     </main>
     </Notify>
-    <nav className="dock" aria-label="Main navigation">
-      {dockIndex >= 0 && <span className="dock-indicator" aria-hidden="true" style={{ transform: `translateX(${dockIndex * 100}%)` }}><i/></span>}
-      {tabs.map(({ id, name, icon: Icon }) => <AppLink key={id} href={tabHref(id)} aria-label={name} aria-current={id === active ? "page" : undefined}><Icon size={20} /></AppLink>)}
-    </nav>
-    {addOpen && <Modal title="More" onClose={() => setAddOpen(false)}>
-      <ul className="more-actions">
-        {moreActions.map(({ key, label, icon: Icon }) => (
-          <li key={key}>
-            <button type="button" onClick={() => selectQuick(key)}><Icon size={19}/>{label}</button>
-          </li>
-        ))}
-      </ul>
-    </Modal>}
-    {quick && <QuickForm kind={quick} today={today} onClose={() => setQuick(null)} onSaved={() => { setQuick(null); setFeedback("Saved to Daybook"); }} />}
+    <Dock activeIndex={dockIndex} hrefFor={tabHref}/>
+    {quick && <QuickActionSheet action={quick} today={today} onSelect={selectQuick}
+      onClose={() => selectQuick(null)}
+      onSaved={() => { selectQuick(null); setFeedback("Saved to Daybook"); }}/>}
     {feedback && <div className="toast" role="status">{feedback}</div>}
   </div>;
 }

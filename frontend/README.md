@@ -10,7 +10,7 @@ The local `planner_test` account has seeded records in PostgreSQL. Run `python m
 
 ## Connected views
 
-The dock switches between Analytics, Home and Settings. Use `AppLink` and `navigate` from `lib/navigation.tsx` to preserve each tab’s section, filters and scroll position. Income, Expense and Transfer use the numeric keypad in `components/numpad.tsx`. Sheets fit their visible fields and scroll when the content exceeds the available height.
+The dock switches between Analytics, Home and Settings. Use `AppLink` from `components/navigation.tsx` and `navigate` from `lib/navigation.ts` to preserve each tab’s section, filters and scroll position. Home shortcuts and their sheets share `components/quick-actions.tsx`. Income, Expense and Transfer use the numeric keypad in `components/numpad.tsx`. Sheets fit their visible fields and scroll when the content exceeds the available height.
 
 - **Analytics** shows cash flow, transaction history, budgets and detailed reviews. Budget management includes categories.
 - **Home** shows the balance, daily allowance, shortcuts, savings progress, payments, credit and tasks. Its calendar opens the agenda.

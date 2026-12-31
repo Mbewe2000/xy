@@ -3,12 +3,13 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, CreditCard, FileChart, ListTodo, Receipt, SavingsGoal, Wallet } from "./icons";
 import { type CSSProperties, type MouseEvent, useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
-import { AppLink, navigate, usePlaceParam } from "@/lib/navigation";
+import { AppLink, SectionLinks } from "./navigation";
+import { navigate, usePlaceParam } from "@/lib/navigation";
 import { cash, monthRange, niceDay, reportPresets, reportRange, shiftDay, type ReportPreset } from "@/lib/format";
 import type { CashFlow, Commitment, Profile, Task } from "@/lib/types";
-import { SpendingChart } from "./dashboard";
+import { SpendingChart } from "./spending-chart";
 import { BudgetLimits, Transactions } from "./money";
-import { MenuRow, MonthPicker, ScreenHeader } from "./mobile";
+import { MenuRow, MonthPicker, ScreenHeader, SegmentedControl } from "./mobile";
 import { MoneyIcon } from "./money-icon";
 import type { QuickKind } from "./forms";
 import { Card, Empty, ErrorNote, Field, Form, Select, Skeleton } from "./ui";
@@ -32,8 +33,8 @@ const cashSlices = [
 ] as const;
 
 const categoryColors = ["#2f9e87","#eb765f","#e9b852","#7779d8","#5697d6","#bc6a9b","#879649","#ae7544","#69768e","#c95565"];
-const views = [["expenses","Expenses"],["income","Income"],["overview","Overview"]] as const;
-type ChartView = typeof views[number][0];
+const views = ["expenses", "income", "overview"] as const;
+type ChartView = typeof views[number];
 type ChartSlice = {key:string;label:string;color:string;amount:number};
 
 type ReportProps = { profile: Profile; today: string; open: (kind: QuickKind) => void };
@@ -41,7 +42,7 @@ const reportLinks = [
   ["/reports", "Overview"],
   ["/reports/transactions", "Transactions"],
   ["/reports/budgets", "Budgets"],
-];
+] as const;
 
 export function Reports({ section, ...props }: ReportProps & { section?: string }) {
   const account = usePlaceParam("account");
@@ -61,9 +62,7 @@ export function Reports({ section, ...props }: ReportProps & { section?: string 
     <ScreenHeader title="Analytics">
       <AppLink className="header-action" href={"/reports/details" + suffix} aria-label="Detailed reports" title="Detailed reports"><FileChart size={20}/></AppLink>
     </ScreenHeader>
-    <nav className="segments" aria-label="Analytics views">
-      {reportLinks.map(([href, label]) => <AppLink key={href} href={href + suffix} aria-current={path === href ? "page" : undefined}>{label}</AppLink>)}
-    </nav>
+    <SectionLinks label="Analytics views" links={reportLinks} current={path} hrefFor={href => href + suffix}/>
     {section === "transactions" ? <>
       {account && <AppLink className="inline-link" href={"/settings/accounts?account=" + account}>Account details <ChevronRight size={16}/></AppLink>}
       <Transactions key={[account,kind,past].join("/")} {...props} initialMonth={past}/>
@@ -107,9 +106,8 @@ function MonthOverview({profile,today,open,month}: ReportProps & {month:string})
           <ChevronRight size={16}/>
         </button>
       </div>}>
-      <div className="cash-flow-filters" role="group" aria-label="Cash flow view">
-        {views.map(([value,label])=><button type="button" key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{label}</button>)}
-      </div>
+      <SegmentedControl className="cash-flow-filters" label="Cash flow view" options={views}
+        value={view} onChange={setView}/>
       <ErrorNote error={flow.error}/>{flow.isPending ? <Skeleton shape="chart"/> : flow.data &&
         <MonthlyCashFlow key={month+view} flow={flow.data} view={view} currentMonth={current}
           format={amount => cash(amount,profile.currency,profile.privacy_mode)}/>}
@@ -232,13 +230,11 @@ export function DetailedReports({profile,today,initialMonth}:{profile:Profile;to
     <Field label="Report"><Select options={tabs.map(([value,label])=>({value,label}))} value={tab} onChange={setTab}/></Field>
     {tab === "review" ? <Select options={[{value:"weekly",label:"Weekly review"},{value:"monthly",label:"Monthly review"}]} value={period} onChange={setPeriod}/> :
       <>
-        <div className="segments report-presets" role="group" aria-label="Date range">
-          {reportPresets.map(option => <button key={option} type="button" aria-pressed={preset === option}
-            onClick={() => {
-              if (option === "Custom" && !custom) setCustom({from, to});
-              setPreset(option);
-            }}>{option}</button>)}
-        </div>
+        <SegmentedControl className="segments report-presets" label="Date range" options={reportPresets}
+          value={preset} onChange={option => {
+            if (option === "Custom" && !custom) setCustom({from, to});
+            setPreset(option);
+          }}/>
         {preset === "Custom" ? <div className="report-period">
           <Field label="From"><input type="date" value={from} max={to || undefined} onChange={e => setCustom({from:e.target.value, to})}/></Field>
           <Field label="To"><input type="date" value={to} min={from || undefined} onChange={e => setCustom({from, to:e.target.value})}/></Field>

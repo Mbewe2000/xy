@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight } from "./icons";
+import { ChevronLeft, ChevronRight, Plus } from "./icons";
 import type { ReactNode } from "react";
-import { AppLink } from "@/lib/navigation";
+import { human } from "@/lib/format";
+import { AppLink } from "./navigation";
 
 export function MonthPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return <label>Month<input type="month" value={value} onChange={({ target }) => {
@@ -27,4 +28,26 @@ export function MenuRow({ href, icon, label, detail, value }: {
     {value && <span className="menu-value">{value}</span>}
     <ChevronRight size={17} className="disclosure" aria-hidden="true"/>
   </AppLink>;
+}
+
+export function CreateButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" className="create-button" aria-label={label} onClick={onClick}>
+    <Plus size={21}/>
+  </button>;
+}
+
+export function SegmentedControl<T extends string>({ label, options, value, onChange, className = "segments" }: {
+  label: string;
+  options: readonly T[];
+  value: T;
+  onChange: (option: T) => void;
+  className?: string;
+}) {
+  return <div className={className} role="group" aria-label={label}>
+    {options.map(option => (
+      <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)}>
+        {option ? human(option) : "All"}
+      </button>
+    ))}
+  </div>;
 }

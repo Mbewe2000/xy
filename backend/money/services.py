@@ -259,8 +259,10 @@ def safe_to_spend(user, account, day=None):
             )
     deductions.sort(key=lambda item: (item["due"], item["label"], item["id"]))
     committed = sum((item["amount"] for item in deductions), ZERO)
+    overdue = sum((item["amount"] for item in deductions if item["due"] < day), ZERO)
+    after_payments = account_balance - committed
     reserves = [
-        {"id": row.pk, "goal_id": row.goal_id, "label": row.goal.name, "amount": amount}
+        {"id": row.pk, "goal_id": row.goal_id, "goal_kind": row.goal.kind, "label": row.goal.name, "amount": amount}
         for row, amount in reserve_balances(account)
         if amount
     ]
@@ -274,7 +276,7 @@ def safe_to_spend(user, account, day=None):
             EntryKind.REFUND,
         ],
     ).aggregate(total=Sum("amount", default=ZERO))["total"]
-    available = ZERO if account.subtype == "savings" or account.closed_on else account_balance - committed - protected
+    available = ZERO if account.subtype == "savings" or account.closed_on else after_payments - protected
     days = (end - day).days + 1
     return {
         "account_id": account.pk,
@@ -284,6 +286,9 @@ def safe_to_spend(user, account, day=None):
         "days_left": days,
         "balance": account_balance,
         "committed": committed,
+        "overdue_amount": overdue,
+        "upcoming_amount": committed - overdue,
+        "after_payments": after_payments,
         "protected_savings": protected,
         "available": available,
         "shortfall": max(-available, ZERO),

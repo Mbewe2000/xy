@@ -3,18 +3,19 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, Ellipsis, Flag, Folder, Plus } from "./icons";
 import { type CSSProperties, useRef, useState } from "react";
 import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
-import { AppLink, navigate, useFocusedRecord } from "@/lib/navigation";
+import { AppLink, SectionLinks } from "./navigation";
+import { navigate, useFocusedRecord } from "@/lib/navigation";
 import { cash, dueLabel, human, niceDay, shiftDay } from "@/lib/format";
 import type { CalendarItem, Goal, PlannerEvent, Profile, Project, Task, Today } from "@/lib/types";
 import { DateField, QuickForm, type QuickKind, SettlementForm } from "./forms";
-import { ScreenHeader } from "./mobile";
+import { CreateButton, ScreenHeader, SegmentedControl } from "./mobile";
 import { MoneyIcon } from "./money-icon";
 import { SavingsProjects } from "./savings-projects";
 import { Action, Card, ConfirmDelete, Empty, ErrorNote, Field, Form, Heading, Modal, nullable, Pager, Select, Skeleton, Status, str } from "./ui";
 
 const priorities = ["None","Low","Normal","High"].map((label,index)=>({value:String(index),label}));
 type Props = { profile: Profile; today: string; section?: string; selected?: string; origin: string; open: (kind: QuickKind) => void };
-const sections = [["", "Overview"], ["projects", "Projects"], ["savings-projects", "Savings projects"]];
+const sections = [["", "Overview"], ["projects", "Projects"], ["savings-projects", "Savings projects"]] as const;
 
 export function Planner({ profile, today, section = "", selected, open, origin }: Props) {
   if (selected && section === "projects") return <ProjectDetail key={selected} projectId={selected} today={today}/>;
@@ -24,10 +25,10 @@ export function Planner({ profile, today, section = "", selected, open, origin }
     origin.startsWith("/reports") ? "Analytics" : "Settings";
   return <div className="mobile-screen planner-screen">
     <ScreenHeader title="Tasks & projects" back={[origin, parent]}>
-      <button className="create-button" aria-label={label} onClick={() => open(kind)}><Plus size={21}/></button>
+      <CreateButton label={label} onClick={() => open(kind)}/>
     </ScreenHeader>
-    <nav className="segments" aria-label="Tasks and projects sections">{sections.map(([key,name])=>
-        <AppLink inPlace key={key} href={"/tasks"+(key&&"/"+key)} aria-current={section===key ? "page" : undefined}>{name}</AppLink>)}</nav>
+    <SectionLinks label="Tasks and projects sections" links={sections} current={section}
+      hrefFor={key => key ? "/tasks/" + key : "/tasks"} inPlace/>
     {!section && <ProjectRail open={open}/>}
     {section === "projects" ? <Projects/> : section === "savings-projects" ? <SavingsProjects profile={profile} today={today}/> : <TaskList today={today}/>}
   </div>;
@@ -69,12 +70,9 @@ function TaskList({today, project}: { today:string; project?: string }) {
   }
 
   return <>
-    {!project && <div className="segments task-filters" role="group" aria-label="Task view">
-      {["", "inbox", "today", "upcoming", "overdue"].map(value =>
-        <button key={value} aria-pressed={filter === value} onClick={() => { setPage(1); setFilter(value); }}>
-          {value ? human(value) : "All"}
-        </button>)}
-    </div>}
+    {!project && <SegmentedControl className="segments task-filters" label="Task view"
+      options={["", "inbox", "today", "upcoming", "overdue"]} value={filter}
+      onChange={value => { setPage(1); setFilter(value); }}/>}
     <Card className="task-list" title={project ? "Project tasks" : "Your tasks"}>
       <ErrorNote error={tasks.error || snapshot.error}/>
       {tasks.isPending ? <Skeleton shape="list"/> : tasks.data?.results.length ? tasks.data.results.map(task => {
@@ -181,10 +179,8 @@ function Projects() {
   const list = useCollection<Project>(API+"projects/");
   const rows = list.data?.results.filter(item => !filter || item.status === filter) ?? [];
   return <>
-    <div className="segments" role="group" aria-label="Project status">
-      {["", "active", "completed", "archived"].map(status =>
-        <button key={status} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status ? human(status) : "All"}</button>)}
-    </div>
+    <SegmentedControl label="Project status" options={["", "active", "completed", "archived"]}
+      value={filter} onChange={setFilter}/>
     <ErrorNote error={list.error}/>
     <div className="project-deck" key={filter}>{rows.map(project => {
       const percent = project.tasks_total ? Math.round(100 * project.tasks_completed / project.tasks_total) : 0;
@@ -258,7 +254,7 @@ export function Calendar({profile,today,open}:Pick<Props,"profile"|"today"|"open
   };
   return <div className="mobile-screen agenda-screen">
     <ScreenHeader title="Calendar" back={["/", "Home"]}>
-      <button className="create-button" onClick={()=>open("event")} aria-label="Add event"><Plus size={21}/></button>
+      <CreateButton label="Add event" onClick={() => open("event")}/>
     </ScreenHeader>
     <Card className="calendar-card"><div className="calendar-toolbar"><div className="row"><button className="icon-btn" aria-label="Previous month" onClick={()=>{setAnchor(monthStep(anchor,-1));setActive(null);}}><ChevronLeft size={19}/></button>
       <h2>{niceDay(anchor,{month:"long",year:"numeric"})}</h2><button className="icon-btn" aria-label="Next month" onClick={()=>{setAnchor(monthStep(anchor,1));setActive(null);}}><ChevronRight size={19}/></button>

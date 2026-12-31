@@ -21,6 +21,12 @@ Local defaults match this workspace's PostgreSQL listener. The database is `pers
 
 Open [Django admin](http://127.0.0.1:8000/admin/) to manage users and groups with a Django superuser. The admin route is enabled under the local development configuration.
 
+## Local sample history
+
+Run `python manage.py seed_test_user` with `PLANNER_TEST_USER_PASSWORD` set to create the local `planner_test` login. Running it again preserves existing data.
+
+To replace that user's planner data with 12 complete calendar months plus the current month to date, run `python manage.py seed_test_user --reset`. This deletes the test user's planner records and receipts. It preserves the login, preferences, other users and shared provider directory. Both modes require development settings.
+
 ## API
 
 Planner OpenAPI is available at `/api/v1/schema/` to a verified session. The Allauth specification is available at `/_allauth/openapi.json`. Use the `/_allauth/browser/v1/` endpoints for sign-up, verification, sign-in, password recovery, MFA, and sessions. Development email appears in the Django console. Verification and reset pages use the decoded route parameter as the Allauth `key`.

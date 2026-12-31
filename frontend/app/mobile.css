@@ -401,6 +401,29 @@
     .agenda-screen .calendar-toolbar .row { flex-wrap:wrap; }
   }
 
+  .spend-heading { text-align:center; font-size:1rem; margin-top:16px; }
+  .spend-breakdown { font-size:.8125rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .spend-estimate { padding:4px 0 16px; text-align:center; }
+  .spend-estimate strong { display:block; font-size:1.875rem; letter-spacing:-.035em; }
+  .spend-estimate p, .spend-note { font-size:.75rem; line-height:1.5; color:var(--secondary); }
+  .spend-estimate p { max-width:36ch; margin:6px auto 0; text-wrap:balance; }
+  .spend-line {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    min-height:46px; padding-block:8px; border-top:1px solid var(--line);
+  }
+  .spend-line > span { min-width:0; }
+  .spend-line strong { max-width:56%; text-align:right; }
+  .spend-line small { display:block; font-size:.6875rem; color:var(--secondary); margin-top:2px; }
+  .spend-line svg { margin-left:5px; color:var(--secondary); }
+  .spend-group summary { cursor:pointer; list-style:none; }
+  .spend-group summary::-webkit-details-marker { display:none; }
+  .spend-group[open] summary svg { rotate:180deg; }
+  .spend-item { margin-left:12px; font-size:.75rem; min-height:44px; }
+  .spend-item:active { opacity:.65; }
+  .spend-result { font-size:.875rem; border-top-color:var(--stroke); }
+  .spend-result[data-shortfall="true"] { color:var(--danger); }
+  .spend-note { padding:6px 0; }
+
   .segments.report-presets { gap:0; grid-template-columns:repeat(5,minmax(0,1fr)) minmax(54px,1.35fr); }
   .report-dates { text-align:center; font-size:.75rem; font-variant-numeric:tabular-nums; margin-top:-5px; }
   .report-period { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
@@ -464,6 +487,8 @@
     .select-trigger > svg { transition:rotate .19s ease; }
     .select-trigger[aria-expanded="true"] > svg { rotate:180deg; }
     .workspace :is(input,textarea):not([type="checkbox"]) { transition:box-shadow .16s ease,border-color .16s ease; }
+    .spend-group summary svg { transition:rotate .18s ease; }
+    .spend-group[open] .spend-item { animation:reveal-content .18s ease-out; }
     .status-dot, .home-goal-progress i { transition:background .25s ease, box-shadow .2s ease; }
     .cash-slice .slice-dot { transition:scale .2s ease; }
     .cash-slice[aria-pressed="true"] .slice-dot { scale:1.35; }

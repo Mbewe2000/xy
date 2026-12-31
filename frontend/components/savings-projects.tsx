@@ -3,7 +3,8 @@
 import { ChevronLeft, Pencil, Plus, Trash } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
-import { AppLink, navigate } from "@/lib/navigation";
+import { AppLink } from "./navigation";
+import { navigate } from "@/lib/navigation";
 import { cash, niceDay } from "@/lib/format";
 import type { Allocation, Entry, Goal, Profile, PurchaseItem } from "@/lib/types";
 import { AccountField, accountChoices, Amount, DateField, useAccounts } from "./forms";
@@ -25,7 +26,7 @@ function SavingsProjectList({ profile }: { profile: Profile }) {
     <ErrorNote error={projects.error}/>
     {projects.isPending ? <Skeleton shape="list"/> : !projects.data?.results.length ? <Card><Empty text="No savings projects yet."/></Card> :
       <div className="project-deck">{projects.data.results.map(goal => <AppLink className="project-summary" key={goal.id} href={"/tasks/savings-projects/" + goal.id}>
-        {goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}
+        <GoalEmoji emoji={goal.emoji}/>
         <span className="compact-label"><strong>{goal.name}</strong>
           <small>{goal.progress.items_purchased ?? 0} of {goal.progress.items_total ?? 0} purchased</small></span>
         <span className="compact-price">{cash(goal.target, profile.currency, profile.privacy_mode)}</span>

@@ -1,71 +1,17 @@
 "use client";
 
-import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronRight,
-  ClipboardList, Ellipsis, Plus } from "./icons";
+import { CalendarDays, ChevronRight, ClipboardList, Plus } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi } from "@/lib/api";
-import { AppLink } from "@/lib/navigation";
-import { cash, dueLabel, monthRange, niceDay, shiftDay } from "@/lib/format";
-import type { CashFlow, Commitment, Goal, Profile, Project, SafeToSpend, Task, Today } from "@/lib/types";
+import { AppLink } from "./navigation";
+import { cash, dueLabel } from "@/lib/format";
+import type { Commitment, Goal, Profile, Project, Task, Today } from "@/lib/types";
+import { SpendingBreakdown } from "./spending-breakdown";
 import { PaymentRow } from "./payment-row";
-import { type QuickKind, useAccounts } from "./forms";
-import { MoneyIcon } from "./money-icon";
+import { useAccounts } from "./forms";
+import { HomeShortcuts, type QuickAction } from "./quick-actions";
 import { GoalEmoji } from "./goal-emoji";
 import { Card, Empty, ErrorNote, Modal, Skeleton, Status } from "./ui";
-
-export function SpendingChart({ from, to, series, formatter }: {
-  from:string; to:string; series:CashFlow["series"]; formatter:(amount:number)=>string;
-}) {
-  const length = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
-  const unit = length <= 10 ? "Daily" : length <= 70 ? "Weekly" : "Monthly";
-  const columns = [];
-  let index = 0;
-  // The API returns ordered activity days. Include empty periods and partial weeks.
-  for (let start = from; start <= to;) {
-    const end = unit === "Monthly" ? monthRange(start.slice(0,7)).to : shiftDay(start, unit === "Weekly" ? 6 : 0);
-    let amount = 0;
-    while (index < series.length && series[index].date <= end) {
-      amount += Number(series[index++].expenses);
-    }
-    const label = unit === "Monthly" ? niceDay(start, {month:"short"}) :
-      unit === "Weekly" ? niceDay(start, {day:"numeric",month:"numeric"}) : niceDay(start, {weekday:"short"});
-    columns.push({start, label, amount});
-    if (end >= to) break;
-    start = shiftDay(end, 1);
-  }
-  const highest = Math.max(...columns.map(col => col.amount), 1);
-  return <Card title={unit + " expenses"} className="stacked">
-    <div className="spending-chart" role="img" aria-label={columns.map(col => niceDay(col.start) + ": " + formatter(col.amount)).join(", ")}>
-    <div className="chart-lines"><i /><i /><i /><i /></div>
-    {columns.map(({start, label, amount}, i) => (
-      <div className="chart-column" key={start}>
-        <div className="bar-area"><div title={formatter(amount)} className={"bar" + (i === columns.length - 1 ? " current" : "")}
-          style={{ height: (amount ? Math.max(3, amount / highest * 88) : 0) + "%" }} /></div>
-        <span>{label}</span>
-      </div>
-    ))}
-    </div>
-  </Card>;
-}
-
-function SpendingDetails({ safe, formatted, onClose }: { safe: SafeToSpend; formatted: (n: string | number) => string; onClose: () => void }) {
-  return <Modal title="Safe to spend breakdown" onClose={onClose}>
-    <p className="muted form-intro">{safe.days_left} days left through {niceDay(safe.end)}.</p>
-    <div className="detail-summary">{[["Posted balance", safe.balance], ["Upcoming commitments", safe.committed], ["Protected savings", safe.protected_savings], ["Available this cycle", safe.available], ["Spent today", safe.spent_today]].map(([label, value]) =>
-      <div key={label} className="detail-line"><span>{label}</span><strong>{formatted(value)}</strong></div>)}</div>
-    {safe.deductions.map((item) => <AppLink className="detail-line" onClick={onClose} key={item.id}
-      href={(item.type === "loan" ? "/settings/loans" : "/settings/bills") + "?focus=" + item.id}><span>{item.label} · {niceDay(item.due)}</span><strong>{formatted(item.amount)}</strong></AppLink>)}
-    {safe.reserves.map((item) => <AppLink className="detail-line" onClick={onClose} key={item.id}
-      href="/settings/goals"><span>{item.label}</span><strong>{formatted(item.amount)}</strong></AppLink>)}
-    {safe.warnings.map((warning) => <p key={warning} className="notice">{warning}</p>)}
-  </Modal>;
-}
-
-const actions = [
-  { kind: "income", label: "Income", icon: ArrowUpRight },
-  { kind: "expense", label: "Expense", icon: ArrowDownRight },
-  { kind: "transfer", label: "Transfer", icon: ArrowLeftRight },
-] as const;
 
 function HomeTaskCard({ data, loading, day, onAdd }: {
   data?: Today; loading: boolean; day: string; onAdd: () => void;
@@ -100,8 +46,8 @@ function HomeTaskCard({ data, loading, day, onAdd }: {
   </Card>;
 }
 
-export function Dashboard({ profile, today, open, onMore }: {
-  profile: Profile; today: string; open: (kind: QuickKind) => void; onMore: () => void;
+export function Dashboard({ profile, today, open }: {
+  profile: Profile; today: string; open: (action: QuickAction) => void;
 }) {
   const [details, setDetails] = useState(false);
   const snapshot = useApi<Today>(API + "today/", 60_000);
@@ -112,6 +58,7 @@ export function Dashboard({ profile, today, open, onMore }: {
   const safe = snapshot.data?.safe_to_spend;
   const account = active.find(account => account.id === safe?.account_id) ?? active[0];
   const available = safe && safe.account_id === account?.id ? safe : undefined;
+  const balance = available?.balance ?? account?.balance;
   const format = (amount: string | number) => cash(amount, profile.currency, profile.privacy_mode);
   const day = snapshot.data?.date ?? today;
   const payments = snapshot.data?.commitments.filter(item => Number(item.amount) < 0) ?? [];
@@ -131,17 +78,14 @@ export function Dashboard({ profile, today, open, onMore }: {
         <AppLink href="/calendar" className="home-calendar" aria-label="Calendar"><CalendarDays size={19}/></AppLink>
       </header>
       {accounts.isPending ? <Skeleton shape="balance"/> : account ? <div className="balance-figures">
-        <strong aria-label={"Account balance " + format(account.balance)}>{format(account.balance)}</strong>
+        <strong aria-label={"Account balance " + format(balance)}>{format(balance)}</strong>
         {available && <button type="button" aria-label={"View Safe to Spend breakdown, " + format(available.daily_amount) + " today"}
           onClick={()=>setDetails(true)}>{format(available.daily_amount)}</button>}
       </div> : <button className="button light" onClick={()=>open("account")}><Plus size={16}/> Add account</button>}
     </section>
-    <div className="home-shortcuts" aria-label="Quick actions" role="group">
-      {actions.map(({kind,label,icon:Icon})=><button type="button" key={kind} onClick={()=>open(kind)}><span><Icon size={20}/></span>{label}</button>)}
-      <button type="button" onClick={onMore}><span><Ellipsis size={21}/></span>More</button>
-    </div>
+    <HomeShortcuts onSelect={open}/>
     {goal ? <AppLink href="/settings/goals" className="home-goal" aria-label={"Savings goal: " + goal.name}>
-      <div className="home-goal-row">{goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}
+      <div className="home-goal-row"><GoalEmoji emoji={goal.emoji}/>
         <div className="row-label"><strong>{goal.name}</strong><small>{format(goal.progress.funded)} / {format(goal.target)}</small></div>
         <div className="goal-numbers">{!profile.privacy_mode && <span>{progress}%</span>}<small>{format(goal.progress.remaining)} left</small></div>
       </div>
@@ -163,6 +107,8 @@ export function Dashboard({ profile, today, open, onMore }: {
         <Empty text="No money owed to you."/>)}
     </Card>
     {(snapshot.data || snapshot.isPending) && <HomeTaskCard data={snapshot.data} loading={snapshot.isPending} day={day} onAdd={()=>open("task")}/>}
-    {details && available && <SpendingDetails safe={available} formatted={format} onClose={()=>setDetails(false)}/>}
+    {details && available && <Modal title="Safe to spend today" onClose={() => setDetails(false)}>
+      <SpendingBreakdown safe={available} account={account} profile={profile} onNavigate={() => setDetails(false)}/>
+    </Modal>}
   </div>;
 }

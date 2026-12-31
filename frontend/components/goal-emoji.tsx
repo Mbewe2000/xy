@@ -1,4 +1,5 @@
 import { Minus } from "./icons";
+import { MoneyIcon } from "./money-icon";
 import Image from "next/image";
 
 const choices = [
@@ -35,6 +36,7 @@ export function GoalEmojiPicker({ value = "" }: { value?: string }) {
 }
 
 export function GoalEmoji({ emoji }: { emoji: string }) {
+  if (!emoji) return <MoneyIcon name="savings"/>;
   const file = choices.find(([value]) => value === emoji)?.[2];
   return file ? (
     <Image className="goal-emoji" src={`/goal-icons/${file}.webp`} width={32} height={32} alt="" unoptimized />

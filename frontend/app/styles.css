@@ -606,9 +606,13 @@
   .balance-figures { display:grid; justify-items:center; gap:4px; font-variant-numeric:tabular-nums; }
   .balance-figures strong { font:clamp(25px,7vw,39px)/1.15 var(--heading); letter-spacing:-.04em; text-shadow:0 2px 12px #080612; }
   .balance-figures button { min-height:44px; padding:4px 12px; color:#eeeaff; font-size:14px; text-shadow:0 1px 6px #080612; }
-  .home-shortcuts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+  .home-shortcuts { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; }
   .home-shortcuts button { display:grid; justify-items:center; gap:5px; padding:0; border:0; background:transparent; color:var(--fg); font-size:11px; }
-  .home-shortcuts button span { width:48px; height:48px; display:grid; place-items:center; color:var(--fg); }
+  .shortcut-icon {
+    display:grid; place-items:center; width:48px; aspect-ratio:1;
+    border-radius:50%; background:var(--soft); border:1px solid var(--stroke);
+  }
+  .home-shortcuts button:active .shortcut-icon { background:var(--line); }
   .home-goal { display:grid; gap:10px; text-align:left; border:1px solid var(--line); border-radius:22px; background:var(--paper); color:var(--fg); padding:12px 14px; }
   button.home-goal { display:flex; align-items:center; justify-content:center; background:none; border:0; }
   .home-goal-row { display:flex; align-items:center; gap:9px; }

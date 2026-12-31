@@ -3,11 +3,13 @@
 import { ChevronLeft, ChevronRight, CreditCard, ListFilter, Loan as LoanIcon, Plus, Search, Wallet } from "./icons";
 import { useState } from "react";
 import { API, type Page, url, useApi, useRefresh, write } from "@/lib/api";
-import { AppLink, navigate, useFocusedRecord, usePlaceParam } from "@/lib/navigation";
+import { AppLink } from "./navigation";
+import { navigate, useFocusedRecord, usePlaceParam } from "@/lib/navigation";
 import { cash, human, monthRange, niceDay, shiftDay } from "@/lib/format";
 import type { Account, Allocation, Budget, Entry, Forecast, Goal, Loan, Occurrence, Profile, Receipt, SafeToSpend, Schedule } from "@/lib/types";
 import { AccountField, accountChoices, Amount, budgetFields, BudgetOptions, categoryChoices, DateField, FREQUENCIES, opts, type QuickKind, useAccounts, useCategories } from "./forms";
-import { MenuRow, MonthPicker, ScreenHeader } from "./mobile";
+import { CreateButton, MenuRow, MonthPicker, ScreenHeader, SegmentedControl } from "./mobile";
+import { SpendingBreakdown } from "./spending-breakdown";
 import { PaymentRow } from "./payment-row";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
@@ -33,7 +35,7 @@ export function FinanceSettings({ section, detail, ...props }: Props & { section
   </div>;
   return <div className="mobile-screen finance-screen">
     <ScreenHeader title={section.title} back={["/settings", "Settings"]}>
-      {section.key !== "goals" && <button className="create-button" aria-label={section.action} onClick={() => props.open(section.kind)}><Plus size={21}/></button>}
+      {section.key !== "goals" && <CreateButton label={section.action} onClick={() => props.open(section.kind)}/>}
     </ScreenHeader>
     {section.key === "accounts" && <Accounts {...props}/>}
     {section.key === "bills" && <Bills {...props}/>}
@@ -88,8 +90,13 @@ function AccountDetails({ selected, profile, today, onRemoved }: Pick<Props, "pr
       <div className="detail-line"><span>Opened</span><span>{niceDay(selected.opening_date, {day:"numeric",month:"short",year:"numeric"})}</span></div>
       {selected.closed_on && <div className="detail-line"><span>Final balance</span><strong>{format(profile, selected.balance)}</strong></div>}
       <ErrorNote error={spend.error} />
-      {spend.data && [["Balance", spend.data.balance], ["Committed", spend.data.committed], ["Protected savings", spend.data.protected_savings],
-        ["Safe to spend per day", spend.data.daily_amount]].map(([label, amount]) => <div className="detail-line" key={label}><span>{label}</span><strong>{format(profile, amount)}</strong></div>)}
+      {spend.data && (selected.subtype === "savings" ? <>
+        <div className="detail-line"><span>Balance</span><strong>{format(profile, spend.data.balance)}</strong></div>
+        <p className="spend-note">Savings accounts are excluded from daily spending.</p>
+      </> : <>
+        <h3 className="spend-heading">Safe to spend today</h3>
+        <SpendingBreakdown safe={spend.data} account={selected} profile={profile}/>
+      </>)}
       <MenuRow label="Account history" href={"/reports/transactions?account=" + selected.id}/>
       <div className="toolbar account-actions"><button className="button secondary" onClick={() => setRename(true)}>Rename</button>
         {!selected.closed_on && <><button className="button secondary" onClick={() => setReconcile(true)}>Reconcile</button><button className="button secondary" onClick={() => setClose(true)}>Close account</button></>}
@@ -255,10 +262,8 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   const byId = new Map(accounts.data?.results.map(account => [account.id, account]));
   const refresh = useRefresh();
   return <>
-    <div className="segments" role="group" aria-label="Bill views">
-      {["Payments", "By month", "Schedules"].map(label => <button key={label} aria-pressed={tab === label}
-        onClick={() => { setTab(label); setPage(1); }}>{label}</button>)}
-    </div>
+    <SegmentedControl label="Bill views" options={["Payments", "By month", "Schedules"]}
+      value={tab} onChange={label => { setTab(label); setPage(1); }}/>
     {tab === "By month" && <div className="budget-period">
       <MonthPicker value={month} onChange={value => { setMonth(value); setPage(1); }}/>
     </div>}
@@ -409,7 +414,10 @@ function Goals({ profile, open }: Props) {
   const accounts=useAccounts();
   const [page,setPage]=useState(1);
   const list=useApi<Page<Goal>>(url("money/goals/",{page:String(page)}));
-  const [chosen,setChosen]=useState<Goal|null>(null);
+  const { selected, select } = useFocusedRecord();
+  const listed = list.data?.results.find(goal => goal.id === selected);
+  const linked = useApi<Goal>(selected && !listed && !list.isPending ? API + "money/goals/" + encodeURIComponent(selected) + "/" : null);
+  const chosen = listed ?? (linked.data?.id === selected ? linked.data : undefined);
   const [fundingPage, setFundingPage] = useState(1);
   const allocations=useApi<Page<Allocation>>(chosen?url("money/allocations/",{goal:chosen.id,page:String(fundingPage)}):null);
   const refresh=useRefresh();
@@ -419,14 +427,14 @@ function Goals({ profile, open }: Props) {
       <button onClick={() => open("goal")}>New goal</button>
       <button onClick={() => open("savings-project")}>New savings project</button>
     </div>
-    <ErrorNote error={list.error}/>
+    <ErrorNote error={list.error ?? linked.error}/>
     {list.isPending ? <Skeleton shape="list"/> : !goals?.length ? <Card><Empty text="No savings goals yet."/></Card> :
       <Card className="compact-list">{goals.map(goal => {
         const funded = Number(goal.progress.funded);
         const target = Number(goal.target);
         const percent = target ? Math.min(100, Math.round(funded / target * 100)) : 0;
         const content = <>
-          {goal.emoji ? <GoalEmoji emoji={goal.emoji}/> : <MoneyIcon name="savings"/>}
+          <GoalEmoji emoji={goal.emoji}/>
           <span className="compact-label"><strong>{goal.name}</strong>
             <small>{format(profile,funded)} of {format(profile,target)}{goal.due && " · " + niceDay(goal.due)}</small>
             <progress max={100} value={percent} aria-label="Goal funded"/>
@@ -435,10 +443,10 @@ function Goals({ profile, open }: Props) {
         </>;
         return goal.kind === "project"
           ? <AppLink key={goal.id} className="compact-row goal-row" href={"/tasks/savings-projects/"+goal.id}>{content}</AppLink>
-          : <button key={goal.id} className="compact-row goal-row" onClick={()=>{setFundingPage(1);setChosen(goal);}}>{content}</button>;
+          : <button key={goal.id} className="compact-row goal-row" onClick={()=>{setFundingPage(1);select(goal.id);}}>{content}</button>;
       })}</Card>}
     <Pager data={list.data} page={page} setPage={setPage}/>
-    {chosen&&<Modal title={chosen.name} onClose={()=>setChosen(null)}>
+    {chosen&&<Modal title={chosen.name} onClose={()=>select(null)}>
       <details className="edit-savings">
         <summary>Edit goal</summary>
         <Form submit="Save goal" run={async data => {
@@ -447,7 +455,7 @@ function Goals({ profile, open }: Props) {
             emoji:data.has("emoji") ? str(data,"emoji") : chosen.emoji,
           }, {method:"PATCH"});
           await refresh();
-        }} onSuccess={() => setChosen(null)}>
+        }} onSuccess={() => select(null)}>
           <Field label="Name" wide><input name="name" required defaultValue={chosen.name}/></Field>
           <GoalEmojiPicker value={chosen.emoji}/>
           <Amount label="Target" defaultValue={chosen.target}/>
@@ -467,7 +475,7 @@ function Goals({ profile, open }: Props) {
           {item.destination?" → "+nameFor(accounts.data?.results??[],item.destination):""}{item.released_at?" · Released":""}</small></span>
         <RemoveRecord path={"money/allocations/"+item.id+"/"} label="Delete allocation" description="The allocation is removed. Any posted transfer stays in your ledger."/></div>)}
       <Pager data={allocations.data} page={fundingPage} setPage={setFundingPage}/>
-      <RemoveRecord path={"money/goals/"+chosen.id+"/"} label="Delete savings goal" description="This releases its allocations. Posted transfers stay in your ledger." onRemoved={()=>setChosen(null)}/>
+      <RemoveRecord path={"money/goals/"+chosen.id+"/"} label="Delete savings goal" description="This releases its allocations. Posted transfers stay in your ledger." onRemoved={()=>select(null)}/>
     </Modal>}
   </>;
 }

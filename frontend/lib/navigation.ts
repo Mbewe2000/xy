@@ -1,6 +1,6 @@
 "use client";
 
-import { type AnchorHTMLAttributes, createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 /** The address a tab is showing. Hidden tabs keep their own while another tab owns the browser URL. */
 export type Place = { path: string; query: string };
@@ -17,21 +17,6 @@ export function navigate(href: string, replace = false, inPlace = false) {
   if (next === window.location.pathname + window.location.search) { window.scrollTo(0, 0); return; }
   keepScroll = inPlace && target.pathname !== window.location.pathname;
   window.history[replace ? "replaceState" : "pushState"](null, "", next);
-}
-
-export function AppLink({ href, onClick, inPlace, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; inPlace?: boolean }) {
-  const link = useRef<HTMLAnchorElement>(null);
-  const current = Boolean(inPlace && props["aria-current"]);
-  useEffect(() => {
-    const strip = link.current?.parentElement;
-    if (current && strip) strip.scrollTo({ left: link.current!.offsetLeft - strip.offsetLeft - (strip.clientWidth - link.current!.offsetWidth) / 2, behavior: "smooth" });
-  }, [current]);
-  return <a {...props} ref={link} href={href} onClick={(event) => {
-    onClick?.(event);
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    navigate(href, false, inPlace);
-  }} />;
 }
 
 export function usePlaceParam(name: string) {

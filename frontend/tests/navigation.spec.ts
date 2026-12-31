@@ -7,6 +7,7 @@ const account = { id: "a1", name: "Main bank", type: "bank", balance: "4200.00",
 const tasks = Array.from({ length: 30 }, (_, index) => ({ id: "t" + index, title: "Task number " + index, due: day, priority: 0, position: index,
   project_id: null, completed_at: null, parent: null, frequency: "once", interval: 1, repeat_until: null }));
 const safe = { account_id: "a1", date: day, start: day, end: day, days_left: 9, balance: "4200", committed: "500", available: "3700", daily_amount: "411.11",
+  overdue_amount: "0", upcoming_amount: "500", after_payments: "3700",
   shortfall: "0", protected_savings: "0", spent_today: "20", deductions: [], reserves: [], warnings: [] };
 const totals = { earned_income: "9000", expenses: "2500", refunds: "0", loan_movements: "0", adjustments: "0", net_change: "6500" };
 

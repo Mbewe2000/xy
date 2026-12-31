@@ -21,8 +21,9 @@ export interface CalendarItem extends RecordId {
 export interface Deduction extends RecordId { type: "loan" | "occurrence"; label: string; due: string; amount: string; }
 export interface SafeToSpend {
   account_id: string; date: string; start: string; end: string; days_left: number; balance: string; committed: string;
+  overdue_amount: string; upcoming_amount: string; after_payments: string;
   available: string; daily_amount: string; shortfall: string; protected_savings: string; spent_today: string;
-  deductions: Deduction[]; reserves: { id: string; label: string; amount: string }[]; warnings: string[];
+  deductions: Deduction[]; reserves: { id: string; goal_id: string; goal_kind: string; label: string; amount: string }[]; warnings: string[];
 }
 export interface Today {
   date: string; timezone: string; tasks: CalendarItem[]; priorities: string[];

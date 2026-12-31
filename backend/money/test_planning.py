@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from core.dates import cycle_bounds, repeat_dates, today_for
 
-from .models import Account, Entry, Provider
+from .models import Account, Allocation, Entry, Provider, SavingsGoal, Schedule
 from .tests import MONEY, make_user
 
 
@@ -131,6 +131,32 @@ class PlanningTests(TestCase):
         self.assertEqual(self.post(f"transactions/{entry.pk}/reverse/", {}).status_code, 200)
         self.assertEqual(self.estimate()["protected_savings"], "200.00")
         self.assertEqual(self.estimate()["available"], "500.00")
+
+    @patch("django.utils.timezone.now", return_value=datetime(2027, 1, 1, 12, tzinfo=timezone.utc))
+    def test_safe_to_spend_splits_arrears_and_current_payments_before_savings(self, mock_now):
+        self.account.opening_date = date(2026, 12, 1)
+        self.account.opening_balance = "5495.50"
+        self.account.save()
+        for name, start, amount in [
+            ("Rent", date(2026, 12, 26), "2400"),
+            ("Subscription", date(2026, 12, 31), "35"),
+            ("Electricity", date(2027, 1, 25), "450"),
+        ]:
+            Schedule.objects.create(
+                owner=self.user, account=self.account, name=name, kind="bill",
+                starts_on=start, amount=amount, frequency="monthly",
+            )
+        goal = SavingsGoal.objects.create(owner=self.user, name="Travel", kind="savings", target="900")
+        Allocation.objects.create(owner=self.user, account=self.account, goal=goal, amount="450")
+
+        result = self.estimate()
+        self.assertEqual(result["overdue_amount"], "2435.00")
+        self.assertEqual(result["upcoming_amount"], "2885.00")
+        self.assertEqual(result["committed"], "5320.00")
+        self.assertEqual(result["after_payments"], "175.50")
+        self.assertEqual(result["protected_savings"], "450.00")
+        self.assertEqual(result["shortfall"], "274.50")
+        self.assertEqual(result["daily_amount"], "0.00")
 
     def test_forecast_reconciliation_and_bill_cancel(self):
         self.post(
