@@ -1,6 +1,10 @@
+import type { CardDesign } from "./card-designs";
+
 export interface Profile {
   id: string; username: string; email: string; first_name: string; last_name: string; timezone: string;
-  currency: string; cycle_start: number; week_start: number; privacy_mode: boolean; theme: "system" | "light" | "dark";
+  currency: string; cycle_start: number; week_start: number; privacy_mode: boolean;
+  theme: "normal" | "glass" | "system" | "light" | "dark";
+  card_design: CardDesign;
   reminders_enabled: boolean;
 }
 export interface RecordId { id: string; }

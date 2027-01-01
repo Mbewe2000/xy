@@ -28,7 +28,7 @@ export function HomeShortcuts({ onSelect }: ActionProps) {
   return <div className="home-shortcuts" role="group" aria-label="Quick actions">
     {shortcuts.map(({ kind, label, icon: Icon }) => (
       <button key={kind} type="button" aria-haspopup="dialog" onClick={() => onSelect(kind)}>
-        <span className="shortcut-icon"><Icon size={20}/></span>
+        <span className="shortcut-icon" data-glass="lens"><Icon size={20}/></span>
         {label}
       </button>
     ))}

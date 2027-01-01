@@ -63,7 +63,7 @@ function Accounts({ profile, today, open }: Props) {
       if (!group.length) return null;
       return <section key={String(closed)}>
         <h2 className="group-title">{closed ? "Closed accounts" : "Active accounts"}</h2>
-        <div className="menu-group">{group.map(account =>
+        <div className="menu-group" data-glass="panel">{group.map(account =>
           <MenuRow key={account.id} label={account.name} href={"/settings/accounts?account=" + account.id}
             detail={account.closed_on ? "Closed " + niceDay(account.closed_on, {day:"numeric", month:"short", year:"numeric"}) : human(account.type)}
             value={format(profile,account.balance)}
@@ -345,7 +345,7 @@ function Loans({profile, today}: Pick<Props,"profile"|"today">) {
   const totals = useApi<{i_owe:string; owed_to_me:string}>(API+"money/loans/totals/");
   return <>
     <ErrorNote error={rows.error ?? totals.error ?? accounts.error}/>
-    {totals.data && <div className="credit-summary">
+    {totals.data && <div className="credit-summary" data-glass="lens">
       <div><span>I owe</span><strong>{format(profile, totals.data.i_owe)}</strong></div>
       <div><span>Owed to me</span><strong>{format(profile, totals.data.owed_to_me)}</strong></div>
     </div>}

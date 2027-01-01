@@ -18,7 +18,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 export function Empty({ text }: { text: string }) { return <p className="empty">{text}</p>; }
 export function Status({ label, tone = "muted" }: { label: string; tone?: string }) { return <span className={"pill " + tone}>{label}</span>; }
 export function Card({ children, title, aside, className = "" }: { children: ReactNode; title?: string; aside?: ReactNode; className?: string }) {
-  return <section className={"card " + className}>{title && <header className="card-head"><h2>{title}</h2>{aside}</header>}{children}</section>;
+  return <section data-glass="panel" className={"card " + className}>{title && <header className="card-head"><h2>{title}</h2>{aside}</header>}{children}</section>;
 }
 export function Heading({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</div>;
@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, heading, wide = false, feedbac
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} aria-labelledby={feedback ? undefined : titleId} aria-label={feedback ? title : undefined}
+  return <dialog ref={ref} data-glass="overlay" aria-labelledby={feedback ? undefined : titleId} aria-label={feedback ? title : undefined}
     className={feedback ? "saved-screen" : wide ? "wide" : ""}
     onCancel={event => {event.preventDefault();event.stopPropagation();onClose();}}
     onPointerDown={event => {
@@ -147,26 +147,35 @@ function Dropdown({ options, name, placeholder, value, onChange, required, label
     function outside(event: PointerEvent) {
       if (!button.contains(event.target as Node) && !panel.contains(event.target as Node)) setOpen(false);
     }
+    let frame = 0;
+    function schedulePlacement() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        place();
+      });
+    }
     function scroll(event: Event) {
-      if (!panel.contains(event.target as Node)) place();
+      if (!panel.contains(event.target as Node)) schedulePlacement();
     }
     panel.showPopover();
     place();
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(schedulePlacement);
     observer.observe(button);
     document.addEventListener("pointerdown", outside);
-    window.addEventListener("resize", place);
+    window.addEventListener("resize", schedulePlacement);
     document.addEventListener("scroll", scroll, true);
-    viewport?.addEventListener("resize", place);
-    viewport?.addEventListener("scroll", place);
+    viewport?.addEventListener("resize", schedulePlacement);
+    viewport?.addEventListener("scroll", schedulePlacement);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       if (panel.matches(":popover-open")) panel.hidePopover();
       document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", schedulePlacement);
       document.removeEventListener("scroll", scroll, true);
-      viewport?.removeEventListener("resize", place);
-      viewport?.removeEventListener("scroll", place);
+      viewport?.removeEventListener("resize", schedulePlacement);
+      viewport?.removeEventListener("scroll", schedulePlacement);
     };
   }, [open, count]);
 
@@ -225,7 +234,7 @@ function Dropdown({ options, name, placeholder, value, onChange, required, label
       aria-required={required || undefined} onClick={() => open ? close() : show()}>
       <span className="select-option-label">{current?.icon}<span>{label}</span></span><ChevronDown size={13}/>
     </button>
-    <div ref={popup} popover="manual" className="select-popup">
+    <div ref={popup} popover="manual" data-glass="overlay" className="select-popup">
       <button type="button" className="close-options" onClick={close} aria-label="Close options"><X size={13}/></button>
       <div role="listbox" id={id} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : "Options"}>
         {open && options.map((option, offset) => <button type="button" role="option" tabIndex={-1} key={option.value} id={id + "-" + offset}

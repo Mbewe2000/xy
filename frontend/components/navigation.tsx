@@ -33,7 +33,7 @@ export function Dock({ activeIndex, hrefFor }: {
   activeIndex: number;
   hrefFor: (tab: DockTab) => string;
 }) {
-  return <nav className="dock" aria-label="Main navigation">
+  return <nav className="dock" data-glass="lens" aria-label="Main navigation">
     {activeIndex >= 0 && <span className="dock-indicator" aria-hidden="true"
       style={{ transform: `translateX(${activeIndex * 100}%)` }}><i/></span>}
     {dockTabs.map((tab, index) => (
@@ -51,7 +51,7 @@ export function SectionLinks({ label, links, current, hrefFor, inPlace }: {
   hrefFor: (key: string) => string;
   inPlace?: boolean;
 }) {
-  return <nav className="segments" aria-label={label}>
+  return <nav className="segments" data-glass="lens" aria-label={label}>
     {links.map(([key, name]) => (
       <AppLink key={key} href={hrefFor(key)} inPlace={inPlace} aria-current={key === current ? "page" : undefined}>
         {name}

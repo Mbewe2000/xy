@@ -1,0 +1,154 @@
+@layer appearance {
+  .appearance .card-head { justify-content:center; }
+  .theme-choice { margin:0; padding:0; border:0; min-width:0; }
+  .theme-choice .option-capsules {
+    padding:3px; gap:3px; border-radius:16px; background:#f0f0f3;
+  }
+  .theme-choice .option-capsules label > span { border-color:transparent; border-radius:13px; }
+  .theme-choice .option-capsules input:checked + span {
+    color:#16161a; background:white; border-color:transparent;
+    box-shadow:0 1px 5px #171a3721;
+  }
+
+  @media (not (prefers-reduced-transparency: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    .workspace[data-theme="glass"] {
+      --fg:#141429;
+      --muted:#43445a;
+      --secondary:#43445a;
+      --sub:#494b61;
+      --line:#30335420;
+      --stroke:#30335420;
+      --lift:0 8px 24px #27275c14, 0 2px 5px #1d255e0b;
+      --lens-fallback:saturate(120%);
+      --light:linear-gradient(135deg, #ffffff1c, #ffffff03 48%, #ffffff14);
+      --control-shadow:0 2px 6px #171d490f;
+      --pressed:#27275c18;
+    }
+
+    .workspace[data-theme="glass"] :is(.reference-home,.mobile-screen,dialog,.select-popup) {
+      --line:#30335420; --muted:var(--secondary); --soft:#ffffff17;
+      --fg:#141429; --tint:#37335712; --danger-bg:#ed475322;
+    }
+
+    /* One optical surface per container. Nested controls share its backdrop. */
+    .workspace[data-theme="glass"] [data-glass] {
+      --glass-lens:initial;
+      color:var(--fg);
+      border-color:transparent;
+      background:transparent;
+      box-shadow:var(--lift);
+    }
+    .workspace[data-theme="glass"] [data-glass="panel"] { position:relative; isolation:isolate; }
+    .workspace[data-theme="glass"] [data-glass="panel"]::before {
+      content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; border-radius:inherit;
+    }
+    .workspace[data-theme="glass"] [data-glass="panel"]::before,
+    .workspace[data-theme="glass"] [data-glass="lens"],
+    .workspace[data-theme="glass"] [data-glass="overlay"] {
+      background:var(--light);
+      -webkit-backdrop-filter:var(--lens-fallback);
+      backdrop-filter:var(--glass-lens, var(--lens-fallback));
+    }
+
+    /* Keep the sheet clear. Soften the page once, behind the entire dialog. */
+    .workspace[data-theme="glass"] dialog::backdrop {
+      background:#e9eeff18;
+      -webkit-backdrop-filter:blur(6px);
+      backdrop-filter:blur(6px);
+    }
+    .workspace[data-theme="glass"] [data-glass="overlay"] {
+      background:transparent;
+      color:var(--fg);
+      box-shadow:0 10px 36px #15163333;
+    }
+    .workspace[data-theme="glass"] dialog :is(.dialog-header,.dialog-inner > .form:last-child > .form-actions) {
+      background:transparent;
+    }
+    .workspace[data-theme="glass"] .select-popup {
+      /* Only diffuse competing text directly under the floating option list. */
+      -webkit-backdrop-filter:blur(4px) saturate(120%);
+      backdrop-filter:blur(4px) var(--glass-lens, var(--lens-fallback));
+    }
+    .workspace[data-theme="glass"] .select-popup [role="option"][aria-selected="true"] {
+      background:var(--pressed); border-radius:12px; box-shadow:none;
+    }
+    .workspace[data-theme="glass"] dialog.saved-screen {
+      background:transparent; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;
+    }
+    .workspace[data-theme="glass"] .entry-feedback[data-saved="true"]::before {
+      background:color-mix(in srgb, var(--wash) 84%, transparent);
+    }
+
+    .workspace[data-theme="glass"] :is(.credit-summary,.credit-summary span,.toast) {
+      color:var(--fg);
+    }
+    .workspace[data-theme="glass"] .credit-summary > div + div { border-color:var(--line); }
+    .workspace[data-theme="glass"] .home-goal-progress i[data-funded="false"] { background:#62678b30; }
+    .workspace[data-theme="glass"] .goal-numbers span { background:#ffbd434d; color:#563500; }
+    .workspace[data-theme="glass"] .menu-row + .menu-row::before { background:var(--line); }
+    .workspace[data-theme="glass"] .settings-menu .disclosure { color:var(--secondary); }
+
+    .workspace[data-theme="glass"] :is(.segments,.cash-flow-filters,.filter-chips,.option-capsules) {
+      background:var(--light); border-radius:16px; border-color:transparent; box-shadow:var(--control-shadow);
+    }
+    .workspace[data-theme="glass"] :is(.segments,.cash-flow-filters,.filter-chips) > :is(a,button),
+    .workspace[data-theme="glass"] .option-capsules label > span { color:var(--secondary); border-radius:14px; }
+    .workspace[data-theme="glass"] :is(.segments,.cash-flow-filters,.filter-chips) > :is([aria-current="page"],[aria-pressed="true"]),
+    .workspace[data-theme="glass"] :is(.option-capsules,.goal-emoji-options) input:checked + span,
+    .workspace[data-theme="glass"] .calendar-day.selected {
+      background:var(--pressed); color:var(--fg); border-color:transparent;
+      box-shadow:var(--control-shadow);
+    }
+
+    .workspace[data-theme="glass"] :is(input:not([type="hidden"],[type="checkbox"],[type="radio"]),textarea,.select-trigger,.filter-search) {
+      border-radius:12px; border-color:transparent; background:var(--light); box-shadow:var(--control-shadow);
+    }
+    .workspace[data-theme="glass"] .filter-search input { box-shadow:none; background:transparent; }
+    .workspace[data-theme="glass"] :is(input[role="switch"],.toggle-track) { background:#32344f35; }
+    .workspace[data-theme="glass"] :is(input[role="switch"]:checked,[aria-checked="true"] .toggle-track) { background:#13172bba; }
+    .workspace[data-theme="glass"] .button { border-radius:18px; }
+    .workspace[data-theme="glass"] :is(.button,.icon-btn,.create-button,.parent-link,.header-action,.close-options) {
+      background:var(--light); box-shadow:var(--control-shadow);
+    }
+    .workspace[data-theme="glass"] .filter-toggle[data-filtered="true"] { background:var(--pressed); }
+    .workspace[data-theme="glass"] :is(.button,.icon-btn,.create-button,.home-shortcuts button):active {
+      scale:1; opacity:1; box-shadow:none;
+    }
+    .workspace[data-theme="glass"] :is(.home-shortcuts button:active .shortcut-icon,.menu-row:active,.more-actions button:active) {
+      background:var(--pressed);
+    }
+    .workspace[data-theme="glass"] :is(.goal-emoji-options,.project-monogram,.pill,.notice:not(.error)) {
+      border-color:transparent; background:var(--light); box-shadow:var(--control-shadow);
+    }
+
+    /* Paint only the data ring, leaving its centre transparent to the panel. */
+    .workspace[data-theme="glass"] :is(.cash-donut,.circle:not(.empty-circle)) {
+      position:relative; background:transparent;
+    }
+    .workspace[data-theme="glass"] :is(.cash-donut,.circle:not(.empty-circle))::before {
+      content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+      background:var(--ring);
+      mask:radial-gradient(closest-side, transparent calc(var(--hole, 73%) - 1px), black var(--hole, 73%));
+    }
+    .workspace[data-theme="glass"] .circle:not(.empty-circle) {
+      --hole:calc(100% - 5px);
+      --ring:conic-gradient(var(--tone) var(--done),var(--tint) 0);
+    }
+    .workspace[data-theme="glass"] :is(.donut-center,.circle > span) { background:var(--light); }
+
+    /* Keep the dock clear in both themes. Only the lens bends the backdrop. */
+    .workspace[data-theme] .dock {
+      background:transparent;
+      box-shadow:0 5px 20px #1316301c;
+      -webkit-backdrop-filter:saturate(110%);
+      backdrop-filter:var(--glass-lens, saturate(110%));
+    }
+    .workspace .dock a { color:#29293b; }
+    .workspace .dock a:is(:hover,[aria-current="page"]) { color:#101222; }
+    .workspace .dock a svg { filter:drop-shadow(0 0 1px white) drop-shadow(0 0 3px #fffd); }
+    .workspace .dock-indicator i { background:#151626; box-shadow:0 0 2px white; }
+  }
+  @media (forced-colors:active), (prefers-contrast:more) {
+    .theme-choice .option-capsules input:checked + span { text-decoration:underline; }
+  }
+}

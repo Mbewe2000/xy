@@ -184,7 +184,7 @@ function Projects() {
     <ErrorNote error={list.error}/>
     <div className="project-deck" key={filter}>{rows.map(project => {
       const percent = project.tasks_total ? Math.round(100 * project.tasks_completed / project.tasks_total) : 0;
-      return <AppLink key={project.id} href={"/tasks/projects/"+project.id} className="project-summary">
+      return <AppLink key={project.id} href={"/tasks/projects/"+project.id} className="project-summary" data-glass="lens">
         <span className="project-monogram">{initials(project.title)}</span>
         <span className="compact-label"><strong>{project.title}</strong>
           <small>{project.tasks_completed} of {project.tasks_total} tasks

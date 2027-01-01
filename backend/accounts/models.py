@@ -17,7 +17,12 @@ class User(AbstractUser):
     week_start = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(6)])
     privacy_mode = models.BooleanField(default=False)
     theme = models.CharField(
-        max_length=6, choices=[(v, v) for v in ("system", "light", "dark")], default="system"
+        max_length=6, choices=[(v, v) for v in ("normal", "glass", "system", "light", "dark")], default="normal"
+    )
+    card_design = models.CharField(
+        max_length=16,
+        choices=[(v, v) for v in ("jade", "chrome", "ember", "tide", "silk", "plasma")],
+        default="jade",
     )
     reminders_enabled = models.BooleanField(default=False)
 

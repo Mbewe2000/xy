@@ -1,6 +1,14 @@
 # Daybook mobile design
 
-Use the phone as the primary frame. Give larger screens the same centered, single-column experience. The reference is the current Home layout with a white background, white surfaces, rounded corners, light Google Sans type and dark floating dock.
+Use the phone as the primary frame. Give larger screens the same centered, single-column experience. The reference is the current Home layout with a soft wash of color behind white surfaces, rounded corners, light Google Sans type and a floating glass dock.
+
+## Appearance
+
+Settings → Preferences offers Normal and Glass. The choice saves immediately to the signed-in profile. Both themes use a transparent glass dock with dark icons and a sliding selection marker. Normal retains the white surfaces and is the default for existing profiles. Glass uses a pale fixed background, refraction and soft shadows without decorative rings. In Glass mode keep dialogs, dropdowns, cards and controls clear, including sheet headers and actions. Blur the page behind an open sheet. Share the surface across form fields and list rows, preserve chart and status colors, and reuse lens maps as sheets reopen. Use translucent CSS surfaces without SVG refraction outside Chromium and keep solid surfaces for users who request reduced transparency or increased contrast.
+
+Tap the balance card or open Settings → Preferences → Card background. Preview the real account and masked amounts when privacy is on. Keep the name centered, the calendar at top right and the daily allowance independently tappable. In the [card style reference](https://www.pinterest.com/pin/625155992074359758/), a live preview sits above six circular swatches. Follow that order with Jade, Liquid chrome, Ember, Blue tide, Rose silk and Violet plasma. Save the selected design to the profile independently of Normal or Glass. Closing the picker discards the preview.
+
+Carry the chosen colors through every signed-in screen. Keep the reflection soft against white in Normal and use stronger layered gradients behind the clear surfaces in Glass. Use stills for the swatches, reduced motion and devices without WebGL. Pause motion when the card leaves the screen.
 
 ## Navigation
 
@@ -48,7 +56,8 @@ The Settings dock button always opens the Settings menu. Home opens the dashboar
 - Income includes amount, account, date and source. Expenses include a category and an optional “Paid to” field. Keep From and To the same width for transfers, and show the fee, date or optional destination account when applicable.
 - Show the numeric keypad, entry fields and Save together. Use unboxed digits, a decimal point and backspace. Use compact numeric inputs for secondary amounts.
 - While saving, show a skeleton. Only confirm after the API succeeds. Draw a checkmark over green with light confetti for income, red for expenses and charcoal for transfers. Respect reduced motion. On error, restore the populated form.
-- Use equal-width text options for short sets of choices. Arrange four providers in two balanced rows of two. Use small switches for on/off settings. Keep account pickers compact. Limit dropdowns to five visible options with vertical scrolling, an × with an accessible label, outside-tap dismissal and Escape support.
+- Use equal-width text options for short sets of choices. Arrange four providers in two balanced rows of two. Use small switches for on/off settings. Keep account pickers compact. Give dropdown labels and chevrons 12 px of horizontal padding. Limit dropdowns to five visible options with vertical scrolling, an × with an accessible label, outside-tap dismissal and Escape support.
+- Show keyboard focus with a subtle fill change. In bottom sheets, use spacing between rows and actions, with no horizontal separators. Highlight selected options with a tinted fill.
 - Keep optional fields accessible. Group reminders and end dates together, and keep the choice of provider and custom account names available.
 
 ## Interaction and appearance
@@ -66,7 +75,7 @@ The Settings dock button always opens the Settings menu. Home opens the dashboar
 
 ## Artwork
 
-Use the shared `frontend/components/icons.tsx` for monochrome interface symbols, including the dock, quick actions, forms, calendar and Settings. This web app uses a local subset of [Framework7 Icons](https://github.com/framework7io/framework7-icons) with its [MIT license](frontend/public/framework7-LICENSE.txt). Keep the symbols transparent and use the surrounding text color. Only the Home shortcut row adds circular backgrounds to these four actions.
+Use the shared `frontend/components/icons.tsx` for monochrome interface symbols, including the dock, quick actions, forms, calendar and Settings. This web app uses a local subset of [Framework7 Icons](https://github.com/framework7io/framework7-icons) with its [MIT license](frontend/public/framework7-LICENSE.txt). Keep the symbols transparent and use the surrounding text color. Center standalone icons in circular containers of equal width and height in both themes. Keep provider and service logos unframed.
 
 Use the shared `MoneyIcon` component for merchant and category matching. Match known service names first, then use the most specific local illustration available and fall back to a receipt. See the [service sources](frontend/public/services/SOURCES.md). The 25 transparent 3D illustrations live under `frontend/public/art` and `frontend/public/goal-icons`. Keep the original goal identifiers so saved selections work without a database migration.
 

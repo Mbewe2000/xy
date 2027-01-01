@@ -1,17 +1,16 @@
 "use client";
 
-import { CalendarDays, ChevronRight, ClipboardList, Plus } from "./icons";
-import { useState } from "react";
+import { ChevronRight, ClipboardList, Plus } from "./icons";
 import { API, type Page, url, useApi } from "@/lib/api";
 import { AppLink } from "./navigation";
 import { cash, dueLabel } from "@/lib/format";
 import type { Commitment, Goal, Profile, Project, Task, Today } from "@/lib/types";
-import { SpendingBreakdown } from "./spending-breakdown";
+import { BalanceCard } from "./balance-card";
 import { PaymentRow } from "./payment-row";
 import { useAccounts } from "./forms";
 import { HomeShortcuts, type QuickAction } from "./quick-actions";
 import { GoalEmoji } from "./goal-emoji";
-import { Card, Empty, ErrorNote, Modal, Skeleton, Status } from "./ui";
+import { Card, Empty, ErrorNote, Skeleton, Status } from "./ui";
 
 function HomeTaskCard({ data, loading, day, onAdd }: {
   data?: Today; loading: boolean; day: string; onAdd: () => void;
@@ -49,16 +48,10 @@ function HomeTaskCard({ data, loading, day, onAdd }: {
 export function Dashboard({ profile, today, open }: {
   profile: Profile; today: string; open: (action: QuickAction) => void;
 }) {
-  const [details, setDetails] = useState(false);
   const snapshot = useApi<Today>(API + "today/", 60_000);
   const accounts = useAccounts();
   const savings = useApi<Page<Goal>>(url("money/goals/", {kind: "standard"}));
   const credit = useApi<{ owed_to_me: string }>(API + "money/loans/totals/");
-  const active = accounts.data?.results.filter(account => !account.closed_on) ?? [];
-  const safe = snapshot.data?.safe_to_spend;
-  const account = active.find(account => account.id === safe?.account_id) ?? active[0];
-  const available = safe && safe.account_id === account?.id ? safe : undefined;
-  const balance = available?.balance ?? account?.balance;
   const format = (amount: string | number) => cash(amount, profile.currency, profile.privacy_mode);
   const day = snapshot.data?.date ?? today;
   const payments = snapshot.data?.commitments.filter(item => Number(item.amount) < 0) ?? [];
@@ -72,19 +65,9 @@ export function Dashboard({ profile, today, open }: {
 
   return <div className="reference-home">
     <ErrorNote error={snapshot.error ?? accounts.error ?? savings.error}/>
-    <section className="home-balance" aria-label="Account balance">
-      <header>
-        <span className="home-account-name">{account?.name ?? "Account"}</span>
-        <AppLink href="/calendar" className="home-calendar" aria-label="Calendar"><CalendarDays size={19}/></AppLink>
-      </header>
-      {accounts.isPending ? <Skeleton shape="balance"/> : account ? <div className="balance-figures">
-        <strong aria-label={"Account balance " + format(balance)}>{format(balance)}</strong>
-        {available && <button type="button" aria-label={"View Safe to Spend breakdown, " + format(available.daily_amount) + " today"}
-          onClick={()=>setDetails(true)}>{format(available.daily_amount)}</button>}
-      </div> : <button className="button light" onClick={()=>open("account")}><Plus size={16}/> Add account</button>}
-    </section>
+    <BalanceCard profile={profile} accounts={accounts} safe={snapshot.data?.safe_to_spend} onAdd={() => open("account")}/>
     <HomeShortcuts onSelect={open}/>
-    {goal ? <AppLink href="/settings/goals" className="home-goal" aria-label={"Savings goal: " + goal.name}>
+    {goal ? <AppLink href="/settings/goals" className="home-goal" data-glass="lens" aria-label={"Savings goal: " + goal.name}>
       <div className="home-goal-row"><GoalEmoji emoji={goal.emoji}/>
         <div className="row-label"><strong>{goal.name}</strong><small>{format(goal.progress.funded)} / {format(goal.target)}</small></div>
         <div className="goal-numbers">{!profile.privacy_mode && <span>{progress}%</span>}<small>{format(goal.progress.remaining)} left</small></div>
@@ -93,7 +76,7 @@ export function Dashboard({ profile, today, open }: {
         aria-valuenow={profile.privacy_mode ? undefined : progress}>
         {Array.from({length:40},(_,index)=><i key={index} data-funded={!profile.privacy_mode && index < Math.round(progress*.4)}/>)}
       </div>
-    </AppLink> : savings.isPending ? <Skeleton/> : <button className="home-goal" onClick={()=>open("goal")}><Plus size={17}/> Add savings goal</button>}
+    </AppLink> : savings.isPending ? <Skeleton/> : <button className="home-goal" data-glass="lens" onClick={()=>open("goal")}><Plus size={17}/> Add savings goal</button>}
     {(snapshot.data || snapshot.isPending) && <Card title="Bills due today or overdue" className="home-due-bills">
       {snapshot.isPending ? <Skeleton/> : dueBills.length ? dueBills.map(paymentRow) : <Empty text="No bills or subscriptions due today or overdue."/>}
     </Card>}
@@ -107,8 +90,5 @@ export function Dashboard({ profile, today, open }: {
         <Empty text="No money owed to you."/>)}
     </Card>
     {(snapshot.data || snapshot.isPending) && <HomeTaskCard data={snapshot.data} loading={snapshot.isPending} day={day} onAdd={()=>open("task")}/>}
-    {details && available && <Modal title="Safe to spend today" onClose={() => setDetails(false)}>
-      <SpendingBreakdown safe={available} account={account} profile={profile} onNavigate={() => setDetails(false)}/>
-    </Modal>}
   </div>;
 }

@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider, useIsFetching, useQueryClient } from 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, type CSSProperties, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { API, AUTH, ApiError, useApi, write } from "@/lib/api";
+import { installGlass } from "@/lib/glass";
 import { dayKey } from "@/lib/format";
 import { Dock, dockTabs, type DockTab } from "./navigation";
 import { navigate, type Place, PlaceContext, takeKeepScroll } from "@/lib/navigation";
 import type { Profile } from "@/lib/types";
 import { AuthScreen, Brand } from "./auth";
+import { CardAppearance } from "./balance-card";
 import { Dashboard } from "./dashboard";
 import { Reports } from "./reports";
 import { Calendar, Planner } from "./planner";
@@ -53,6 +55,13 @@ function Workspace() {
   const profileQuery = useApi<Profile>(API + "me/");
   const unauthorized = profileQuery.error instanceof ApiError && [401, 403].includes(profileQuery.error.status);
   const profile = unauthorized ? undefined : profileQuery.data;
+  const workspace = useRef<HTMLDivElement>(null);
+  const theme = profile && (profile.theme === "glass" ? "glass" : "normal");
+  useEffect(() => {
+    const surface = theme === "glass" ? workspace.current : workspace.current?.querySelector<HTMLElement>(".dock");
+    if (surface) return installGlass(surface);
+  }, [theme]);
+
   const [view = "", key] = pathname.split("/").filter(Boolean);
   const active = tabFor(pathname);
   const [places, setPlaces] = useState<Record<string, Place>>({});
@@ -126,34 +135,37 @@ function Workspace() {
     const next = dockTabs[dockIndex - Math.sign(x)];
     if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next));
   }
-  return <div className="workspace" data-screen={view || "home"}>
-    <Notify value={setFeedback}>
-    <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
-      {dockTabs.map(({ id, path }) => {
-        const place = places[id] ?? { path, query: "" };
-        return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
-          <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
-        </Activity>;
-      })}
-      {active === "planner" && <div className="panel">
-        <PlaceContext value={places.planner}>
-          <Boundary path={pathname}>{panel(pathname)}</Boundary>
-        </PlaceContext>
-      </div>}
-    </main>
-    </Notify>
-    <Dock activeIndex={dockIndex} hrefFor={tabHref}/>
-    {quick && <QuickActionSheet action={quick} today={today} onSelect={selectQuick}
-      onClose={() => selectQuick(null)}
-      onSaved={() => { selectQuick(null); setFeedback("Saved to Daybook"); }}/>}
-    {feedback && <div className="toast" role="status">{feedback}</div>}
+  return <div ref={workspace} className="workspace" data-theme={theme} data-screen={view || "home"}>
+    <CardAppearance profile={profile}>
+      <Notify value={setFeedback}>
+        <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
+          {dockTabs.map(({ id, path }) => {
+            const place = places[id] ?? { path, query: "" };
+            return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
+              <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
+            </Activity>;
+          })}
+          {active === "planner" && <div className="panel">
+            <PlaceContext value={places.planner}>
+              <Boundary path={pathname}>{panel(pathname)}</Boundary>
+            </PlaceContext>
+          </div>}
+        </main>
+      </Notify>
+      <Dock activeIndex={dockIndex} hrefFor={tabHref}/>
+      {quick && <QuickActionSheet action={quick} today={today} onSelect={selectQuick}
+        onClose={() => selectQuick(null)}
+        onSaved={() => { selectQuick(null); setFeedback("Saved to Daybook"); }}/>}
+      {feedback && <div className="toast" data-glass="lens" role="status">{feedback}</div>}
+    </CardAppearance>
   </div>;
 }
 
 /** Runs the hidden tabs once after the open tab has loaded, so their data is ready before the first visit. */
 function useWarmTabs(ready: boolean) {
   const [stage, setStage] = useState<"waiting" | "warming" | "done">("waiting");
-  const fetching = useIsFetching();
+  // Once the tabs are warm, background requests no longer need to render the whole workspace.
+  const fetching = useIsFetching({ predicate: () => ready && stage !== "done" });
   if (!ready && stage !== "waiting") setStage("waiting");
   useEffect(() => {
     if (!ready || stage === "done" || fetching) return;

@@ -43,7 +43,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
   onChange: (option: T) => void;
   className?: string;
 }) {
-  return <div className={className} role="group" aria-label={label}>
+  return <div className={className} data-glass="lens" role="group" aria-label={label}>
     {options.map(option => (
       <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)}>
         {option ? human(option) : "All"}

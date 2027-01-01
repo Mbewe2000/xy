@@ -128,7 +128,7 @@ function CurrentPlan({profile,today}: Pick<ReportProps,"profile"|"today">) {
   const upcomingRows = upcoming.data?.items.filter(row=>row.due>=from && row.due<=end);
   const savingsRows = savings.data?.series;
 
-  return <section className="menu-group plan-summary">
+  return <section className="menu-group plan-summary" data-glass="panel">
       <ErrorNote error={budgets.error ?? upcoming.error ?? savings.error}/>
       <MenuRow href="/reports/budgets" icon={<Wallet/>} label="Budget remaining"
         value={budgetRows ? format(budgetRows.reduce((sum,row)=>sum+Number(row.remaining),0)) : "—"}/>

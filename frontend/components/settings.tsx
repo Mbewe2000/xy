@@ -10,6 +10,7 @@ import { usePlaceParam } from "@/lib/navigation";
 import { cash, human, niceDay } from "@/lib/format";
 import type { ImportBatch, Profile, Receipt } from "@/lib/types";
 import { AccountField, accountChoices, type QuickKind, useAccounts } from "./forms";
+import { ThemePreference } from "./theme-preference";
 import { DetailedReports } from "./reports";
 import { FinanceSettings, financeSections } from "./money";
 import { MenuRow, ScreenHeader } from "./mobile";
@@ -50,7 +51,7 @@ function SettingsMenu({ onSignOut }: Pick<SettingsProps, "onSignOut">) {
     {settingsGroups.map(group => (
       <section key={group.title}>
         <h2 className="group-title">{group.title}</h2>
-        <nav className="menu-group" aria-label={group.title}>
+        <nav className="menu-group" data-glass="panel" aria-label={group.title}>
           {group.links.map(({ href, title, icon: Icon }) => (
             <MenuRow key={href} href={href} label={title} icon={<Icon size={18}/>}/>
           ))}
@@ -72,6 +73,7 @@ export function AccountSettings({profile, today, section, detail, open, onSignOu
   if (!title) return <SettingsMenu onSignOut={onSignOut}/>;
   return <div className="mobile-screen settings-detail" onChange={() => setSaved(false)}>
     <ScreenHeader title={title} back={["/settings", "Settings"]}/>
+    {tab === "profile" && <ThemePreference profile={profile}/>}
     {tab==="profile"&&<Card title="Profile & display">
       <p className="form-intro muted">{profile.username} · {profile.email}</p>
       <Form submit="Save preferences" onSuccess={()=>setSaved(true)} run={async(data)=>{

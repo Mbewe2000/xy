@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import "@fontsource/google-sans/400.css";
 import "./styles.css";
 import "./mobile.css";
+import "./glass.css";
+import "./card-designs.css";
 
 export const metadata: Metadata = {
   title: "Daybook — Personal planner",

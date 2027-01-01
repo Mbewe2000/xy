@@ -43,6 +43,7 @@ class ProfileSerializer(ModelSerializer):
             "week_start",
             "privacy_mode",
             "theme",
+            "card_design",
             "reminders_enabled",
         )
         read_only_fields = ("id", "username", "email")
