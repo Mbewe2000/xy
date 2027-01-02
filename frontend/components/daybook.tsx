@@ -1,6 +1,6 @@
 "use client";
 
-import { QueryClient, QueryClientProvider, useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Activity, type CSSProperties, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { API, AUTH, ApiError, useApi, write } from "@/lib/api";
@@ -9,14 +9,17 @@ import { dayKey } from "@/lib/format";
 import { Dock, dockTabs, type DockTab } from "./navigation";
 import { navigate, type Place, PlaceContext, takeKeepScroll } from "@/lib/navigation";
 import type { Profile } from "@/lib/types";
-import { AuthScreen, Brand } from "./auth";
+import type { CardDesign } from "@/lib/card-designs";
+import { AuthScreen } from "./auth";
 import { CardAppearance } from "./balance-card";
+import { HomeAccountProvider } from "./home-account";
 import { Dashboard } from "./dashboard";
 import { Reports } from "./reports";
 import { Calendar, Planner } from "./planner";
 import { AccountSettings } from "./settings";
 import { QuickActionSheet, type QuickAction } from "./quick-actions";
-import { Boundary, ErrorNote, Notify, Skeleton } from "./ui";
+import { FeedbackProvider } from "./success-feedback";
+import { Boundary, ErrorNote } from "./ui";
 
 // Resolve bookmarked Money pages before choosing the active tab.
 function screenPath(path: string) {
@@ -33,14 +36,21 @@ function tabFor(path: string) {
   return route === "reports" ? "analytics" : route === "settings" ? "settings" : "home";
 }
 
-export function Daybook() {
-  const [client] = useState(() => new QueryClient({ defaultOptions: {
-    queries: { staleTime: 15_000, gcTime: 30 * 60_000, retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1 },
-  } }));
-  return <QueryClientProvider client={client}><Workspace /></QueryClientProvider>;
+type Appearance = { theme: "glass" | "normal"; design: CardDesign };
+
+export function Daybook({ initial, look }: { initial: Record<string, unknown>; look: Appearance }) {
+  const [client] = useState(() => {
+    const queries = new QueryClient({ defaultOptions: { queries: {
+      staleTime: 15_000, gcTime: typeof window === "undefined" ? Infinity : 30 * 60_000,
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
+    } } });
+    for (const [url, data] of Object.entries(initial)) queries.setQueryData(["planner", url], data);
+    return queries;
+  });
+  return <QueryClientProvider client={client}><Workspace look={look}/></QueryClientProvider>;
 }
 
-function Workspace() {
+function Workspace({ look }: { look: Appearance }) {
   const path = usePathname();
   const params = useSearchParams();
   const legacyBudget = path === "/settings/budgets" || (path === "/settings" && params.get("tab") === "budgets");
@@ -51,12 +61,15 @@ function Workspace() {
   }, [legacyBudget]);
   const client = useQueryClient();
   const [quick, selectQuick] = useState<QuickAction | null>(null);
-  const [feedback, setFeedback] = useState("");
   const profileQuery = useApi<Profile>(API + "me/");
   const unauthorized = profileQuery.error instanceof ApiError && [401, 403].includes(profileQuery.error.status);
   const profile = unauthorized ? undefined : profileQuery.data;
   const workspace = useRef<HTMLDivElement>(null);
   const theme = profile && (profile.theme === "glass" ? "glass" : "normal");
+  const design = profile?.card_design ?? "jade";
+  useEffect(() => {
+    if (theme) document.cookie = "daybook-look=" + theme + "." + design + "; Path=/; Max-Age=31536000; SameSite=Lax";
+  }, [theme, design]);
   useEffect(() => {
     const surface = theme === "glass" ? workspace.current : workspace.current?.querySelector<HTMLElement>(".dock");
     if (surface) return installGlass(surface);
@@ -77,14 +90,7 @@ function Workspace() {
     });
   }
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const warming = useWarmTabs(Boolean(profile));
   const forgetScroll = useScrollMemory(pathname);
-
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(""), 3000);
-    return () => clearTimeout(timer);
-  }, [feedback]);
 
   async function signOut() {
     try { await write(AUTH + "auth/session", undefined, { method: "DELETE" }); }
@@ -97,9 +103,12 @@ function Workspace() {
     navigate("/", true);
   }
 
-  if (profileQuery.isPending) return <div className="loading-screen"><Brand /><Skeleton shape="screen"/></div>;
+  if (profileQuery.isPending) return <div className="workspace" data-theme={look.theme} data-design={look.design}
+    data-screen={view || "home"} aria-busy="true">
+    <div className="card-backdrop" data-design={look.design} aria-hidden="true"/>
+  </div>;
   if (!profile && profileQuery.error instanceof ApiError && ![401, 403].includes(profileQuery.error.status)) {
-    return <div className="loading-screen"><Brand /><ErrorNote error={profileQuery.error} /><button className="button primary" onClick={() => profileQuery.refetch()}>Retry connection</button></div>;
+    return <div className="loading-screen"><ErrorNote error={profileQuery.error} /><button className="button primary" onClick={() => profileQuery.refetch()}>Retry connection</button></div>;
   }
   if (!profile || ["verify-email", "reset-password"].includes(view)) {
     const initialFlow = view === "verify-email" ? "verify" : view === "reset-password" ? "reset" : "login";
@@ -135,13 +144,16 @@ function Workspace() {
     const next = dockTabs[dockIndex - Math.sign(x)];
     if (next && Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 2) navigate(tabHref(next));
   }
-  return <div ref={workspace} className="workspace" data-theme={theme} data-screen={view || "home"}>
-    <CardAppearance profile={profile}>
-      <Notify value={setFeedback}>
+  return <div ref={workspace} className="workspace" data-theme={theme} data-design={design} data-screen={view || "home"}>
+    <HomeAccountProvider userId={profile.id} key={profile.id}>
+    <FeedbackProvider profile={profile}>
+      <CardAppearance profile={profile}>
         <main className="main" style={{ "--dir": trail.direction } as CSSProperties} onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
-          {dockTabs.map(({ id, path }) => {
-            const place = places[id] ?? { path, query: "" };
-            return <Activity key={id} mode={id === active || warming ? "visible" : "hidden"}>
+          {dockTabs.map(({ id }) => {
+            // Mount on first visit, then retain local state without running hidden queries.
+            const place = places[id];
+            if (!place) return null;
+            return <Activity key={id} mode={id === active ? "visible" : "hidden"}>
               <div className="panel" hidden={id !== active}><PlaceContext value={place}><Boundary path={place.path}>{panel(place.path)}</Boundary></PlaceContext></div>
             </Activity>;
           })}
@@ -151,28 +163,12 @@ function Workspace() {
             </PlaceContext>
           </div>}
         </main>
-      </Notify>
-      <Dock activeIndex={dockIndex} hrefFor={tabHref}/>
-      {quick && <QuickActionSheet action={quick} today={today} onSelect={selectQuick}
-        onClose={() => selectQuick(null)}
-        onSaved={() => { selectQuick(null); setFeedback("Saved to Daybook"); }}/>}
-      {feedback && <div className="toast" data-glass="lens" role="status">{feedback}</div>}
-    </CardAppearance>
+        <Dock activeIndex={dockIndex} hrefFor={tabHref}/>
+        {quick && <QuickActionSheet action={quick} today={today} onSelect={selectQuick} onClose={() => selectQuick(null)}/>}
+      </CardAppearance>
+    </FeedbackProvider>
+    </HomeAccountProvider>
   </div>;
-}
-
-/** Runs the hidden tabs once after the open tab has loaded, so their data is ready before the first visit. */
-function useWarmTabs(ready: boolean) {
-  const [stage, setStage] = useState<"waiting" | "warming" | "done">("waiting");
-  // Once the tabs are warm, background requests no longer need to render the whole workspace.
-  const fetching = useIsFetching({ predicate: () => ready && stage !== "done" });
-  if (!ready && stage !== "waiting") setStage("waiting");
-  useEffect(() => {
-    if (!ready || stage === "done" || fetching) return;
-    const timer = setTimeout(() => setStage(stage === "waiting" ? "warming" : "done"), 500);
-    return () => clearTimeout(timer);
-  }, [ready, stage, fetching]);
-  return stage === "warming";
 }
 
 /** Keeps a scroll position for each address, because all tabs share the page's scrollbar. */

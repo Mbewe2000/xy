@@ -164,6 +164,41 @@ test("income saves on one sheet without a category", async ({page}) => {
   expect(posts.at(-1)?.body).toEqual({kind:"income",account:"a1",payee:"Consulting",amount:"9.00",date:day});
 });
 
+test("Glass keeps the posted account balance through confirmation and reload", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  const bank = { ...account };
+  const savings = { ...account, id:"a2", name:"Savings", subtype:"savings", balance:"26650.00" };
+  await openPlanner(page, "/", {
+    me: { id:"u1", timezone:"UTC", currency:"USD", theme:"glass", card_design:"silk", cycle_start:1 },
+    "money/accounts": list([savings, bank]),
+  });
+  const balance = page.locator(".balance-number");
+  await expect(balance).toHaveText("USD 4,200.00");
+  const link = page.locator(".home-payments .inline-link");
+  await link.hover();
+  await expect(link).toHaveCSS("text-decoration-line", "none");
+  await expect(link).not.toHaveCSS("box-shadow", "none");
+  await page.getByRole("button", {name:"Income", exact:true}).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Income source").fill("Consulting");
+  for (const name of ["1","5"]) await sheet.getByRole("button", {name, exact:true}).click();
+
+  // Only the ledger has caught up. Today's allowance still carries the old balance.
+  bank.balance = "4215.00";
+  await sheet.getByRole("button", {name:"Save", exact:true}).click();
+  await expect(sheet.getByRole("heading", {name:"Complete", exact:true})).toBeVisible();
+  await expect(sheet.locator("form")).toHaveCount(0);
+  await expect(sheet.locator(".receipt-heading strong")).toHaveText("USD 15.00");
+  await expect(sheet.locator("dl")).toContainText("Main bank");
+  await expect(sheet.locator("dl")).toContainText("Consulting");
+  await expect(balance).toHaveText("USD 4,215.00");
+  expect(posts.map(post => post.body.account)).toEqual(["a1"]);
+  await sheet.getByRole("button", {name:"Close", exact:true}).click();
+  await expect(sheet).toHaveCount(0);
+  await page.reload();
+  await expect(balance).toHaveText("USD 4,215.00");
+});
+
 test("long dropdowns scroll and close without dismissing the sheet", async ({page}) => {
   await page.setViewportSize({width:375,height:780});
   await openPlanner(page, "/", {"money/categories": list(Array.from({length:10},(_,i)=>({id:"c"+i,name:"Category "+i,parent:null})))});

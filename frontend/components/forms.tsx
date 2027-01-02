@@ -1,14 +1,16 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API, url, useApi, useCollection, useRefresh, write } from "@/lib/api";
 import { cash, human, monthRange, shiftDay } from "@/lib/format";
 import type { Account, Budget, Category, Commitment, Entry, Goal, Loan, Occurrence, Profile, Project, Provider, Task } from "@/lib/types";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
 import { MoneyIcon } from "./money-icon";
+import { useAccounts, useHomeAccount } from "./home-account";
 import { Numpad } from "./numpad";
 import { ProviderLogo } from "./provider-logo";
-import { Empty, ErrorNote, Field, Form, Modal, Notify, Select, Skeleton, nullable, str } from "./ui";
+import { useFeedback } from "./success-feedback";
+import { Empty, ErrorNote, Field, Form, Modal, Select, Skeleton, nullable, str } from "./ui";
 
 export type QuickKind = "expense" | "income" | "transfer" | "bill" | "loan" | "task" | "project" | "event" | "account" | "category" | "budget" | "goal" | "savings-project";
 
@@ -27,7 +29,7 @@ export function categoryChoices(rows: Category[] = []) {
     .sort((a,b)=>a.label.localeCompare(b.label));
 }
 
-export function useAccounts(enabled = true) { return useCollection<Account>(enabled ? API + "money/accounts/" : null); }
+export { useAccounts } from "./home-account";
 export function useCategories(enabled = true) { return useCollection<Category>(enabled ? API + "money/categories/" : null); }
 
 export function AccountField({ accounts, label = "Account", name = "account", value, required = true }: {
@@ -146,13 +148,14 @@ function EntryFeedback({ kind, amount, label, saved, onClose }: {
 
 function EntrySheet({kind, today, onClose}: {kind: EntryKind; today: string; onClose: () => void}) {
   const profile = useProfile();
-  const accounts = useAccounts();
+  const { accounts, account: home, select, loading } = useHomeAccount();
   const categories = useCategories(kind === "expense");
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState("");
   const [transferType, setTransferType] = useState("account");
+  const { glass } = useFeedback();
   const [phase, setPhase] = useState<"editing" | "saving" | "saved">("editing");
-  const refresh = useRefresh();
+  const refresh = useRefresh(kind === "transfer" ? "settlement" : "entry");
   const transfer = kind === "transfer";
   const toGoal = transfer && (transferType === "savings" || transferType === "project");
   const goals = useCollection<Goal>(toGoal ? url("money/goals/", {kind:transferType === "project" ? "project" : "standard"}) : null);
@@ -160,7 +163,7 @@ function EntrySheet({kind, today, onClose}: {kind: EntryKind; today: string; onC
   const bills = useCollection<Occurrence>(transfer && transferType === "bill" ?
     url("money/occurrences/", {from:today, to:shiftDay(today,35), arrears:"true"}) : null);
   const active = accounts.data?.results.filter(account => !account.closed_on) ?? [];
-  const from = active.find(account => account.id === source) ?? active[0];
+  const from = active.find(account => account.id === source) ?? home;
   const choices = accountChoices(active);
   const others = choices.filter(choice => choice.value !== from?.id);
   const money = (value: string) => cash(value, profile?.currency, profile?.privacy_mode);
@@ -170,24 +173,26 @@ function EntrySheet({kind, today, onClose}: {kind: EntryKind; today: string; onC
       .map(loan => ({value:loan.id, label:loan.counterparty + " · " + money(loan.remaining)})) :
     (bills.data?.results ?? []).filter(bill => bill.kind !== "income" && bill.status === "open" && Number(bill.remaining) > 0)
       .map(bill => ({value:bill.id, icon:<MoneyIcon name={bill.name} kind={bill.kind}/>, label:bill.name + " · " + bill.due + " · " + money(bill.remaining)}));
-  const empty = accounts.data && !from;
+  const empty = !loading && accounts.data && !from;
   const result = toGoal ? "Savings recorded" : ["loan","bill"].includes(transferType) ? "Payment recorded" :
     transfer ? "Transfer recorded" : human(kind) + " saved";
-  return <Modal title={labels[kind]} onClose={onClose} feedback={phase !== "editing" &&
+  return <Modal title={labels[kind]} onClose={onClose} feedback={!glass && phase !== "editing" &&
     <EntryFeedback kind={kind} amount={money(amount)} label={result} saved={phase === "saved"} onClose={onClose}/>}>
     <ErrorNote error={accounts.error ?? categories.error ?? goals.error ?? loans.error ?? bills.error}/>
     {empty ? <Empty text="Add an account in Settings first."/> :
-      <Form className="entry-form" disabled={!from || !(Number(amount) > 0) || (transfer && !targets.length)}
+      <Form className="entry-form" confirmation={result} disabled={!from || !(Number(amount) > 0) || (transfer && !targets.length)}
         run={async (data,key) => {
           const [path, payload] = quickRequest(kind, data);
-          setPhase("saving");
+          if (!glass) setPhase("saving");
           try {
             await write(API + path, payload, {key});
+            select(str(data, "account"));
+            refresh();
           } catch (error) {
             setPhase("editing");
             throw error;
           }
-        }} onSuccess={() => {setPhase("saved"); refresh();}}>
+        }} onSuccess={() => setPhase("saved")}>
         <input type="hidden" name="amount" value={amount}/>
         <Numpad value={amount} onChange={setAmount} currency={profile?.currency ?? "ZMW"}
           note={from && <>Balance <strong>{money(from.balance)}</strong></>}>
@@ -259,7 +264,9 @@ function SetupSheet({kind, today, project, onClose, onSaved}: QuickProps & {kind
   const dueDate = ["project", "task", "goal", "savings-project"].includes(kind);
   return <Modal title={labels[kind]} onClose={onClose}>
     <ErrorNote error={accounts.error ?? categories.error ?? providers.error ?? presets.error ?? projects.error ?? tasks.error}/>
-    <Form className="setup-form" run={async (data,key) => {
+    <Form className="setup-form" confirmation={human(kind.replace("-", " ")) + " saved"}
+      receipt={kind === "task" && project ? { detail:["Project",projects.data?.results.find(row=>row.id===project)?.title ?? "This project"] } : undefined}
+      run={async (data,key) => {
       const [path, payload] = quickRequest(kind, data);
       await write(API + path, payload, {key});
       refresh();
@@ -331,15 +338,15 @@ function SetupSheet({kind, today, project, onClose, onSaved}: QuickProps & {kind
 }
 
 export function useRecordSettlement() {
-  const refresh = useRefresh();
-  const notify = useContext(Notify);
-  return async (item: Commitment, details: Record<string, string>, key: string) => {
+  const refresh = useRefresh("settlement");
+  const { glass, notify } = useFeedback();
+  async function record(item: Commitment, details: Record<string, string>, key: string) {
     await write(API + "money/settlements/", { [item.type]: item.id, ...details }, { key });
-    refresh();
-    notify(item.label + (Number(item.amount) > 0 ? " · Receipt recorded" : " · Payment recorded"));
+    if (!glass) notify(item.label + (Number(item.amount) > 0 ? " · Receipt recorded" : " · Payment recorded"));
     // Some embedded browsers expose vibration but deny it at runtime.
     try { navigator.vibrate?.([28, 45, 18]); } catch { /* The payment is already posted. */ }
-  };
+  }
+  return { record, refresh };
 }
 
 export function SettlementForm({ item, today, onClose, onDetails }: {
@@ -351,7 +358,7 @@ export function SettlementForm({ item, today, onClose, onDetails }: {
   const id = item.id;
   const [link, setLink] = useState(false);
   const options = useCollection<Entry>(link ? url("money/payment-matches/", { [field]: id, date: today }) : null);
-  const record = useRecordSettlement();
+  const { record, refresh } = useRecordSettlement();
   const amount = Math.abs(Number(item.amount)).toFixed(2);
   const incoming = Number(item.amount) > 0;
   return <Modal title={(incoming ? "Record receipt · " : "Record payment · ") + item.label} onClose={onClose}>
@@ -360,10 +367,14 @@ export function SettlementForm({ item, today, onClose, onDetails }: {
     </div>
     <ErrorNote error={accounts.error ?? options.error} />
     <label className="check-field match-toggle"><input type="checkbox" role="switch" checked={link} onChange={(event) => setLink(event.target.checked)} /> Link an existing transaction</label>
-    <Form run={async (data, key) => {
-      await record(item, link ? { entry: str(data, "entry") } :
-        { account: str(data, "account"), amount: str(data, "amount"), date: str(data, "date") }, key);
-    }} onSuccess={onClose} submit={link ? "Link transaction" : incoming ? "Record receipt" : "Record payment"}>
+    <Form confirmation={link ? "Transaction linked" : incoming ? "Receipt recorded" : "Payment recorded"}
+      receipt={{ detail: [item.type === "loan" ? "Loan" : incoming ? "Source" : "Bill", item.label],
+        link: link ? { entries: options.data?.results, accounts: accounts.data?.results } : undefined }}
+      run={async (data, key) => {
+        await record(item, link ? { entry: str(data, "entry") } :
+          { account: str(data, "account"), amount: str(data, "amount"), date: str(data, "date") }, key);
+        refresh();
+      }} onSuccess={onClose} submit={link ? "Link transaction" : incoming ? "Record receipt" : "Record payment"}>
       {link ? <Field label="Eligible transaction" wide><Select required name="entry" placeholder="Choose transaction" options={(options.data?.results ?? []).map((e) => ({ value: e.id, label: e.date + " · " + (e.payee || human(e.kind)) + " · " + cash(e.amount,profile?.currency,profile?.privacy_mode), icon: <MoneyIcon name={e.payee} kind={e.kind}/> }))} /></Field> :
         <><AccountField accounts={accountChoices(accounts.data?.results)} value={item.account_id ?? undefined} /><Amount defaultValue={amount} /><DateField defaultValue={today} /></>}
     </Form>

@@ -1,8 +1,11 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, X } from "./icons";
-import { cloneElement, Component, createContext, isValidElement, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ApiError, type Page } from "@/lib/api";
+import { cloneElement, Component, isValidElement, type FormEvent, type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { SaveReceipt, type Receipt, type ReceiptContext } from "./success-receipt";
+import { CompleteSheet, useFeedback, useSaveWave } from "./success-feedback";
+import { syncCardVisibility } from "@/lib/card-motion";
+import { ApiError, prepareWrite, type Page } from "@/lib/api";
 
 type SkeletonShape = "row" | "list" | "balance" | "inline" | "screen" | "chart";
 
@@ -27,27 +30,45 @@ export function Modal({ title, onClose, children, heading, wide = false, feedbac
   title: string; onClose: () => void; children: ReactNode; heading?: ReactNode; wide?: boolean; feedback?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [receipt, complete] = useState<Receipt>();
   const titleId = useId();
   const closeOnClick = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
+    // Coalesce a development remount before showModal forces layout and focus.
+    let mounted = true;
+    queueMicrotask(() => {
+      if (!mounted || !dialog.isConnected) return;
+      if (dialog.querySelector("form")) prepareWrite();
+      dialog.showModal();
+      syncCardVisibility();
+    });
+    return () => {
+      mounted = false;
+      if (dialog.open) {
+        dialog.close();
+        syncCardVisibility();
+      }
+    };
   }, []);
-  return <dialog ref={ref} data-glass="overlay" aria-labelledby={feedback ? undefined : titleId} aria-label={feedback ? title : undefined}
+  return <dialog ref={ref} data-glass="overlay" aria-labelledby={receipt || feedback ? undefined : titleId}
+    aria-label={receipt ? "Complete" : feedback ? title : undefined} style={receipt ? { height: receipt.height } : undefined}
     className={feedback ? "saved-screen" : wide ? "wide" : ""}
-    onCancel={event => {event.preventDefault();event.stopPropagation();onClose();}}
+    onCancel={event => {
+      event.preventDefault(); event.stopPropagation();
+      if (!event.currentTarget.querySelector(':scope > .save-wave[data-complete="false"]')) onClose();
+    }}
     onPointerDown={event => {
-      closeOnClick.current = event.target === event.currentTarget && !event.currentTarget.querySelector('.select-trigger[aria-expanded="true"]');
+      closeOnClick.current = event.target === event.currentTarget && !event.currentTarget.querySelector(':scope > .save-wave[data-complete="false"],.select-trigger[aria-expanded="true"]');
     }}
     onClick={event => { if (closeOnClick.current && event.target === event.currentTarget) onClose(); }}>
-    <div className="dialog-inner" hidden={!!feedback}>
+    {receipt ? <SaveReceipt receipt={receipt} onClose={onClose}/> : <div className="dialog-inner" hidden={!!feedback}>
       <header className="dialog-header">
         <h2 id={titleId} className={heading ? "sr-only" : ""}>{title}</h2>{heading}
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={20}/></button>
       </header>
-      {children}
-    </div>
+      <CompleteSheet value={complete}>{children}</CompleteSheet>
+    </div>}
     {feedback}
   </dialog>;
 }
@@ -257,45 +278,68 @@ export function ConfirmDelete({ title, description, label = "Delete", run, onClo
     </div>
   </Modal>;
 }
-export function Action({ children, run, className = "button secondary", done, checked }: { checked?: boolean; children: ReactNode; run: () => Promise<unknown>; className?: string; done?: string }) {
+export function Action({ children, run, className = "button secondary", done, checked, confirmation, onSuccess }: {
+  children: ReactNode; run: () => Promise<unknown>; onSuccess?: () => void;
+  className?: string; checked?: boolean; done?: string; confirmation?: string;
+}) {
+  const { glass } = useFeedback();
+  const { perform, overlay } = useSaveWave();
   const [state, setState] = useState<{ busy: boolean; error?: unknown; done?: boolean }>({ busy: false });
-  return <span className="action-wrap"><button type="button" className={className} role={checked === undefined ? undefined : "switch"} aria-checked={checked} disabled={state.busy} onClick={async () => {
-    setState({ busy: true });
-    try { await run(); setState({ busy: false, done: true }); }
-    catch (error) { setState({ busy: false, error }); }
-  }}>{state.busy ? <Skeleton shape="inline"/> : <>{checked !== undefined && <span className="toggle-track" aria-hidden="true"/>}{children}</>}</button><ErrorNote error={state.error} />{state.done && done && <span className="inline-done" role="status"><Check size={14} />{done}</span>}</span>;
+  return <span className="action-wrap">
+    <button type="button" className={className} role={checked === undefined ? undefined : "switch"}
+      aria-checked={checked} disabled={state.busy || !!overlay} aria-busy={state.busy} onClick={async event => {
+        setState({ busy: true });
+        try {
+          const result = await perform(event.currentTarget, confirmation ?? done, run);
+          setState({ busy: false, done: true });
+          if (result !== "manual") onSuccess?.();
+        } catch (error) {
+          setState({ busy: false, error });
+        }
+      }}>
+      {state.busy && !overlay ? <Skeleton shape="inline"/> :
+        <>{checked !== undefined && <span className="toggle-track" aria-hidden="true"/>}{children}</>}
+    </button>
+    <ErrorNote error={state.error} />
+    {!glass && state.done && done && <span className="inline-done" role="status"><Check size={14} />{done}</span>}
+    {overlay}
+  </span>;
 }
-export const Notify = createContext<(message: string) => void>(() => {});
 
 export function requestKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function Form({ children, run, submit = "Save", onSuccess, disabled = false, className = "" }: {
-  className?: string; disabled?: boolean;
+export function Form({ children, run, submit = "Save", onSuccess, confirmation, receipt, disabled = false, className = "" }: {
+  className?: string; disabled?: boolean; confirmation?: string; receipt?: ReceiptContext;
   children: ReactNode; run: (data: FormData, key: string) => Promise<unknown>; submit?: string; onSuccess?: () => void;
 }) {
   const [state, setState] = useState<{ busy: boolean; error?: unknown }>({ busy: false });
+  const { perform, overlay } = useSaveWave();
   const key = useRef<string | null>(null);
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (state.busy || disabled) return;
+    if (state.busy || disabled || !!overlay) return;
     const data = new FormData(event.currentTarget);
     setState({ busy: true });
     try {
       key.current ??= requestKey();
-      await run(data, key.current);
+      const requestId = key.current;
+      const button = event.currentTarget.querySelector<HTMLButtonElement>(".form-actions button[type=submit]")!;
+      const result = await perform(button, confirmation, () => run(data, requestId), receipt);
       key.current = null;
       setState({ busy: false });
-      onSuccess?.();
+      if (result !== "manual") onSuccess?.();
     }
     catch (error) {
       if (error instanceof ApiError && error.status < 500) key.current = null;
       setState({ busy: false, error });
     }
   }
-  return <form className={"form " + className} aria-busy={state.busy} onSubmit={handle}><div className="form-grid" inert={state.busy}>{children}</div><ErrorNote error={state.error} />
-    <footer className="form-actions"><button type="submit" disabled={state.busy || disabled} className="button primary">{state.busy ? <Skeleton shape="inline"/> : submit}</button></footer></form>;
+  return <form className={"form " + className} aria-busy={state.busy} onSubmit={handle}><div className="form-grid" inert={state.busy || !!overlay}>{children}</div><ErrorNote error={state.error} />
+    <footer className="form-actions"><button type="submit" disabled={state.busy || disabled || !!overlay} className="button primary">{state.busy && !overlay ? <Skeleton shape="inline"/> : submit}</button></footer>
+    {overlay}
+  </form>;
 }
 export function Pager<T>({ data, page, setPage }: { data?: Page<T>; page: number; setPage: (page: number) => void }) {
   if (!data || (!data.next && !data.previous && page === 1)) return null;

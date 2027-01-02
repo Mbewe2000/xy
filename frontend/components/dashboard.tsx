@@ -1,12 +1,13 @@
 "use client";
 
+import { memo } from "react";
 import { ChevronRight, ClipboardList, Plus } from "./icons";
 import { API, type Page, url, useApi } from "@/lib/api";
 import { AppLink } from "./navigation";
 import { cash, dueLabel } from "@/lib/format";
 import type { Commitment, Goal, Profile, Project, Task, Today } from "@/lib/types";
 import { BalanceCard } from "./balance-card";
-import { PaymentRow } from "./payment-row";
+import { PaymentRow, usePaymentSheet } from "./payment-row";
 import { useAccounts } from "./forms";
 import { HomeShortcuts, type QuickAction } from "./quick-actions";
 import { GoalEmoji } from "./goal-emoji";
@@ -45,27 +46,28 @@ function HomeTaskCard({ data, loading, day, onAdd }: {
   </Card>;
 }
 
-export function Dashboard({ profile, today, open }: {
+export const Dashboard = memo(function Dashboard({ profile, today, open }: {
   profile: Profile; today: string; open: (action: QuickAction) => void;
 }) {
   const snapshot = useApi<Today>(API + "today/", 60_000);
-  const accounts = useAccounts();
+  const accounts = useAccounts(true, 60_000);
   const savings = useApi<Page<Goal>>(url("money/goals/", {kind: "standard"}));
   const credit = useApi<{ owed_to_me: string }>(API + "money/loans/totals/");
   const format = (amount: string | number) => cash(amount, profile.currency, profile.privacy_mode);
   const day = snapshot.data?.date ?? today;
+  const { showPayment, paymentSheet } = usePaymentSheet(day);
   const payments = snapshot.data?.commitments.filter(item => Number(item.amount) < 0) ?? [];
   const dueBills = payments.filter(item => item.type === "occurrence" && item.due <= day);
   const upcomingPayments = payments.filter(item => item.type === "loan" || item.due > day).slice(0, 4);
   const accountMap = new Map(accounts.data?.results.map(row => [row.id, row]));
   const paymentRow = (item: Commitment) => <PaymentRow key={item.id + ":" + item.amount} item={item}
-    profile={profile} today={day} account={item.account_id ? accountMap.get(item.account_id) : undefined}/>;
+    showPayment={showPayment} profile={profile} today={day} account={item.account_id ? accountMap.get(item.account_id) : undefined}/>;
   const goal = savings.data?.results[0];
   const progress = goal ? Math.round(Math.min(1, Math.max(0, Number(goal.progress.funded) / Number(goal.target))) * 100) : 0;
 
   return <div className="reference-home">
     <ErrorNote error={snapshot.error ?? accounts.error ?? savings.error}/>
-    <BalanceCard profile={profile} accounts={accounts} safe={snapshot.data?.safe_to_spend} onAdd={() => open("account")}/>
+    <BalanceCard profile={profile} onAdd={() => open("account")}/>
     <HomeShortcuts onSelect={open}/>
     {goal ? <AppLink href="/settings/goals" className="home-goal" data-glass="lens" aria-label={"Savings goal: " + goal.name}>
       <div className="home-goal-row"><GoalEmoji emoji={goal.emoji}/>
@@ -90,5 +92,6 @@ export function Dashboard({ profile, today, open }: {
         <Empty text="No money owed to you."/>)}
     </Card>
     {(snapshot.data || snapshot.isPending) && <HomeTaskCard data={snapshot.data} loading={snapshot.isPending} day={day} onAdd={()=>open("task")}/>}
+    {paymentSheet}
   </div>;
-}
+});

@@ -120,12 +120,12 @@ function TaskCompletion({task, occurrence, onDone}: {task:Task; occurrence?:Cale
     return <AppLink className="button" href="/calendar" onClick={onDone}>View dates</AppLink>;
   }
   const completed = Boolean(recurring ? occurrence?.completed_at : task.completed_at);
-  return <Action className="button task-complete" run={async () => {
+  return <Action className="button task-complete" confirmation={completed ? undefined : "Task completed"}
+    onSuccess={onDone} run={async () => {
     const path = API + "tasks/" + task.id + "/";
     if (recurring) await write(path + "occurrence/", {original_due:occurrence?.original_due, completed:!completed});
     else await write(path, {completed:!completed}, {method:"PATCH"});
     refresh();
-    onDone();
   }}>{completed ? "Reopen" : "Complete"}</Action>;
 }
 
@@ -142,7 +142,7 @@ function TaskDetail({id, today, snapshot, onDelete, onClose}: {
     <ErrorNote error={task.error ?? projects.error}/>
     {task.isPending && <Skeleton/>}
     {current && <>
-      <Form className="editor-form" disabled={!projects.data} run={async data => {
+      <Form className="editor-form" confirmation="Task saved" disabled={!projects.data} run={async data => {
         const due = nullable(data,"due");
         await write(API+"tasks/"+id+"/", { title:str(data,"title"), priority:Number(str(data,"priority")),
           project_id:nullable(data,"project"), ...(due !== current.due ? {due} : {}) }, { method:"PATCH" });
@@ -166,7 +166,7 @@ function TaskDetail({id, today, snapshot, onDelete, onClose}: {
           <button className="button" aria-expanded={carry} onClick={() => setCarry(!carry)}>Carry forward</button>}
         <button className="button danger" onClick={() => onDelete(current)}>Delete task</button>
       </div>
-      {carry && <Form submit="Reschedule" run={async data => {
+      {carry && <Form confirmation="Task rescheduled" receipt={{detail:["Task",current.title]}} submit="Reschedule" run={async data => {
         await write(API+"tasks/"+id+"/carry-forward/", {due:str(data,"due")});
         refresh();
       }} onSuccess={onClose}><DateField name="due" label="New due date" defaultValue={shiftDay(today,1)}/></Form>}
@@ -214,7 +214,7 @@ function ProjectDetail({projectId,today}:{projectId:string;today:string}) {
       <TaskList today={today} project={project.id}/>
       {mode==="add"&&<QuickForm kind="task" project={project.id} today={today} onClose={()=>setMode(null)}/>}
       {mode==="edit"&&<Modal title="Edit project" onClose={()=>setMode(null)}>
-        <Form run={async(data)=>{await write(path,{title:str(data,"title"),description:str(data,"description"),deadline:nullable(data,"deadline"),status:str(data,"status")},{method:"PATCH"});await refresh();}} onSuccess={()=>setMode(null)}>
+        <Form confirmation="Project saved" run={async(data)=>{await write(path,{title:str(data,"title"),description:str(data,"description"),deadline:nullable(data,"deadline"),status:str(data,"status")},{method:"PATCH"});await refresh();}} onSuccess={()=>setMode(null)}>
           <Field label="Title" wide><input name="title" defaultValue={project.title} required/></Field><DateField name="deadline" label="Deadline" defaultValue={project.deadline??undefined} required={false}/>
           <Field label="Status"><Select name="status" defaultValue={project.status} options={[{value:"active",label:"Active"},{value:"completed",label:"Completed"},{value:"archived",label:"Archived"}]}/></Field>
           <Field label="Description" wide><textarea name="description" defaultValue={project.description}/></Field>
@@ -310,10 +310,11 @@ function CalendarTask({item,onClose}:{item:CalendarItem;onClose:()=>void}) {
   const refresh=useRefresh();
   return <><ErrorNote error={data.error}/>{data.isPending?<Skeleton/>:data.data&&<>
     <p className="form-intro">{niceDay(item.due)} · {human(data.data.frequency)}</p>
-    <Action className="button secondary" checked={!!item.completed_at} run={async()=>{
+    <Action className="button secondary" checked={!!item.completed_at} confirmation={item.completed_at ? undefined : "Task completed"}
+      onSuccess={onClose} run={async()=>{
       if(data.data?.frequency==="once") await write(API+"tasks/"+item.id+"/",{completed:!item.completed_at},{method:"PATCH"});
       else await write(API+"tasks/"+item.id+"/occurrence/",{original_due:item.original_due,completed:!item.completed_at});
-      await refresh();onClose();
+      refresh();
     }}>{item.completed_at?"Reopen task":"Mark complete"}</Action></>}</>;
 }
 
@@ -326,7 +327,7 @@ function EventDetails({item,onClose}:{item:CalendarItem;onClose:()=>void}) {
   const event=useApi<PlannerEvent>(endpoint);
   const refresh=useRefresh();
   return <Modal title={item.label} onClose={onClose}><ErrorNote error={event.error}/>
-    {event.data&&<><Form run={async(data)=>{await write(endpoint,{title:str(data,"title"),starts_at:new Date(str(data,"start")).toISOString(),ends_at:new Date(str(data,"end")).toISOString()},{method:"PATCH"});await refresh();}} onSuccess={onClose}>
+    {event.data&&<><Form confirmation="Event saved" run={async(data)=>{await write(endpoint,{title:str(data,"title"),starts_at:new Date(str(data,"start")).toISOString(),ends_at:new Date(str(data,"end")).toISOString()},{method:"PATCH"});await refresh();}} onSuccess={onClose}>
       <Field label="Title" wide><input name="title" defaultValue={event.data.title} required/></Field>
       <Field label="Starts at"><input name="start" type="datetime-local" defaultValue={localTime(event.data.starts_at)} required/></Field>
       <Field label="Ends at"><input name="end" type="datetime-local" defaultValue={localTime(event.data.ends_at)} required/></Field>

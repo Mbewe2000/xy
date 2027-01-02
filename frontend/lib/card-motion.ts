@@ -124,7 +124,13 @@ void main() { color = vec4(material(position, time), 1.); }`;
   return null;
 }
 
-/** Only the visible card needs a GPU program. Hidden cards use the first frame in CSS. */
+// Freeze the last painted frame under an open sheet. Swapping to the static poster
+// would jump to a different point in the animation on both open and close.
+const cards = new Set<() => void>();
+export function syncCardVisibility() {
+  for (const sync of cards) sync();
+}
+
 export function animateCard(canvas: HTMLCanvasElement, design: CardDesign) {
   let visible = false;
   let frame = 0;
@@ -147,6 +153,7 @@ export function animateCard(canvas: HTMLCanvasElement, design: CardDesign) {
     cancelAnimationFrame(frame);
     previous = 0;
     if (!visible || document.hidden) return;
+    if (!canvas.closest("dialog") && document.querySelector("dialog[open]")) return;
     renderer ??= createRenderer(canvas, design);
     if (renderer) draw(performance.now());
   }
@@ -161,12 +168,14 @@ export function animateCard(canvas: HTMLCanvasElement, design: CardDesign) {
     visible = entry.isIntersecting;
     sync();
   });
+  cards.add(sync);
   observer.observe(canvas);
   document.addEventListener("visibilitychange", sync);
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", sync);
   return () => {
     cancelAnimationFrame(frame);
+    cards.delete(sync);
     observer.disconnect();
     document.removeEventListener("visibilitychange", sync);
     canvas.removeEventListener("webglcontextlost", lost);

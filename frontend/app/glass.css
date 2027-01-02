@@ -10,24 +10,32 @@
     box-shadow:0 1px 5px #171a3721;
   }
 
+  .workspace[data-theme="glass"] :is(a,button):hover,
+  .workspace[data-theme="glass"] .select-popup [role="option"][data-active="true"] {
+    text-decoration:none;
+  }
+
   @media (not (prefers-reduced-transparency: reduce)) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
     .workspace[data-theme="glass"] {
-      --fg:#141429;
-      --muted:#43445a;
-      --secondary:#43445a;
-      --sub:#494b61;
-      --line:#30335420;
-      --stroke:#30335420;
-      --lift:0 8px 24px #27275c14, 0 2px 5px #1d255e0b;
+      --glass-ink:color-mix(in srgb, var(--card-tone) 14%, #0f1018);
+      --fg:var(--glass-ink);
+      --accent-ink:var(--wave-ink);
+      --secondary:color-mix(in srgb, var(--card-tone) 18%, #383843);
+      --muted:var(--secondary);
+      --sub:var(--secondary);
+      --line:color-mix(in srgb, var(--wave-ink) 13%, transparent);
+      --stroke:var(--line);
+      --lift:0 8px 24px color-mix(in srgb, var(--wave-ink) 9%, transparent), 0 2px 5px #1414200b;
       --lens-fallback:saturate(120%);
-      --light:linear-gradient(135deg, #ffffff1c, #ffffff03 48%, #ffffff14);
+      --light:linear-gradient(135deg, #ffffff24, #ffffff03 48%, color-mix(in srgb, var(--card-light) 8%, transparent));
       --control-shadow:0 2px 6px #171d490f;
-      --pressed:#27275c18;
+      --edge-glow:inset 0 0 4px #ffffff70, 0 0 6px color-mix(in srgb, var(--card-tone) 15%, transparent);
+      --pressed:color-mix(in srgb, var(--card-tone) 15%, transparent);
     }
 
     .workspace[data-theme="glass"] :is(.reference-home,.mobile-screen,dialog,.select-popup) {
-      --line:#30335420; --muted:var(--secondary); --soft:#ffffff17;
-      --fg:#141429; --tint:#37335712; --danger-bg:#ed475322;
+      --line:var(--stroke); --muted:var(--secondary); --soft:#ffffff17;
+      --fg:var(--glass-ink); --accent:var(--wave-ink); --tint:var(--pressed); --danger-bg:#ed475322;
     }
 
     /* One optical surface per container. Nested controls share its backdrop. */
@@ -43,23 +51,18 @@
       content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; border-radius:inherit;
     }
     .workspace[data-theme="glass"] [data-glass="panel"]::before,
-    .workspace[data-theme="glass"] [data-glass="lens"],
-    .workspace[data-theme="glass"] [data-glass="overlay"] {
-      background:var(--light);
-      -webkit-backdrop-filter:var(--lens-fallback);
-      backdrop-filter:var(--glass-lens, var(--lens-fallback));
-    }
+    .workspace[data-theme="glass"] [data-glass="lens"] { background:var(--light); }
 
     /* Keep the sheet clear. Soften the page once, behind the entire dialog. */
     .workspace[data-theme="glass"] dialog::backdrop {
-      background:#e9eeff18;
-      -webkit-backdrop-filter:blur(6px);
-      backdrop-filter:blur(6px);
+      background:color-mix(in srgb, var(--card-light) 9%, transparent);
+      -webkit-backdrop-filter:blur(6px) saturate(120%);
+      backdrop-filter:blur(6px) saturate(120%);
     }
     .workspace[data-theme="glass"] [data-glass="overlay"] {
-      background:transparent;
+      background:linear-gradient(160deg, color-mix(in srgb, var(--wave-bright) 11%, transparent), transparent 45%, color-mix(in srgb, var(--card-light) 12%, transparent));
       color:var(--fg);
-      box-shadow:0 10px 36px #15163333;
+      box-shadow:0 10px 36px color-mix(in srgb, var(--wave-ink) 20%, transparent);
     }
     .workspace[data-theme="glass"] dialog :is(.dialog-header,.dialog-inner > .form:last-child > .form-actions) {
       background:transparent;
@@ -72,13 +75,6 @@
     .workspace[data-theme="glass"] .select-popup [role="option"][aria-selected="true"] {
       background:var(--pressed); border-radius:12px; box-shadow:none;
     }
-    .workspace[data-theme="glass"] dialog.saved-screen {
-      background:transparent; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;
-    }
-    .workspace[data-theme="glass"] .entry-feedback[data-saved="true"]::before {
-      background:color-mix(in srgb, var(--wash) 84%, transparent);
-    }
-
     .workspace[data-theme="glass"] :is(.credit-summary,.credit-summary span,.toast) {
       color:var(--fg);
     }
@@ -105,7 +101,8 @@
     }
     .workspace[data-theme="glass"] .filter-search input { box-shadow:none; background:transparent; }
     .workspace[data-theme="glass"] :is(input[role="switch"],.toggle-track) { background:#32344f35; }
-    .workspace[data-theme="glass"] :is(input[role="switch"]:checked,[aria-checked="true"] .toggle-track) { background:#13172bba; }
+    .workspace[data-theme="glass"] :is(input[role="switch"]:checked,[aria-checked="true"] .toggle-track) { background:var(--wave-ink); }
+    .workspace[data-theme="glass"] .task-complete { color:var(--wave-ink); }
     .workspace[data-theme="glass"] .button { border-radius:18px; }
     .workspace[data-theme="glass"] :is(.button,.icon-btn,.create-button,.parent-link,.header-action,.close-options) {
       background:var(--light); box-shadow:var(--control-shadow);
@@ -119,6 +116,19 @@
     }
     .workspace[data-theme="glass"] :is(.goal-emoji-options,.project-monogram,.pill,.notice:not(.error)) {
       border-color:transparent; background:var(--light); box-shadow:var(--control-shadow);
+    }
+
+    .workspace[data-theme="glass"] :is(.text-button,.inline-link) { border-radius:8px; }
+    .workspace[data-theme="glass"] .select-popup [role="option"][data-active="true"],
+    .workspace[data-theme="glass"] :is(.button,.text-button,.inline-link,.add-menu button):not(:disabled):active {
+      box-shadow:var(--edge-glow);
+    }
+    @media (hover:hover) {
+      .workspace[data-theme="glass"] :is(.button,.text-button,.inline-link,.add-menu button,.icon-btn,
+        .create-button,.close-options,.select-trigger,.header-action,.parent-link,.select-popup [role="option"]):not(:disabled):hover,
+      .workspace[data-theme="glass"] .home-shortcuts button:hover .shortcut-icon {
+        box-shadow:var(--edge-glow);
+      }
     }
 
     /* Paint only the data ring, leaving its centre transparent to the panel. */

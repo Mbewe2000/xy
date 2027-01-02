@@ -261,7 +261,9 @@
   .compact-row + .compact-row, .payment-row + .payment-row, .task-swipe + .task-swipe {
     border-top:1px solid var(--line);
   }
+  .bill-list :is(.payment-row,.compact-row) + :is(.payment-row,.compact-row) { border-top:none; }
   .payment-row { min-width:0; position:relative; }
+  .payment-row:has(> .save-wave) { margin-inline:-10px; padding-inline:10px; }
   .payment-row .compact-row {
     touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none;
     -webkit-touch-callout:none; position:relative;
@@ -448,36 +450,39 @@
     }
     @keyframes rise-bar { from { transform:scaleY(0); } }
     @keyframes toast-in { from { opacity:0; transform:translateY(10px); } }
-    .mobile-screen > :is(.card,.menu-group,.project-deck,.credit-summary,.list-heading),
-    .settings-menu > section, .reference-home > :is(.card,.home-goal),
-    .entry-row, .payment-row, .task-swipe, .project-summary, .goal-row, .cash-slice,
-    .agenda-list > section, .calendar-grid, .notice, .auth-form, .dialog-inner .form-grid > .field {
+    /* The panel and sheet already slide in as a unit. Avoid a second animation
+       on every row, form field and section inside them. */
+    .mobile-screen > :is(.project-deck,.credit-summary,.list-heading),
+    .reference-home > .home-goal, .task-swipe, .project-summary, .goal-row, .cash-slice,
+    .agenda-list > section, .calendar-grid, .notice, .auth-form {
       animation:reveal-content .23s cubic-bezier(.2,.7,.3,1) backwards;
     }
-    :is(.payment-row,.project-summary,.task-swipe,.cash-slice,.settings-menu > section):nth-child(2) { animation-delay:30ms; }
-    :is(.payment-row,.project-summary,.task-swipe,.cash-slice,.settings-menu > section):nth-child(3) { animation-delay:60ms; }
-    :is(.payment-row,.project-summary,.task-swipe,.cash-slice):nth-child(n+4) { animation-delay:85ms; }
+    :is(.project-summary,.task-swipe,.cash-slice):nth-child(2) { animation-delay:30ms; }
+    :is(.project-summary,.task-swipe,.cash-slice):nth-child(3) { animation-delay:60ms; }
+    :is(.project-summary,.task-swipe,.cash-slice):nth-child(n+4) { animation-delay:85ms; }
     .select-popup:popover-open, .donut-center, .calendar-day.selected .date-num,
     .option-capsules input:checked + span, .task-front .completed { animation:reveal-popover .2s ease-out; }
     .workspace .toast { animation:toast-in .24s ease-out; }
     .cash-donut, .circle-item .circle { animation:chart-enter .4s cubic-bezier(.2,.8,.2,1); }
     .status-dot[data-state="paid"] { animation:payment-pulse .62s ease-out; }
     .task-swipe { scroll-behavior:smooth; }
-    .bar, .home-goal-progress i { transform-origin:bottom; animation:rise-bar .36s ease-out backwards; }
-    .home-goal-progress i:nth-child(n+11) { animation-delay:45ms; }
-    .home-goal-progress i:nth-child(n+21) { animation-delay:90ms; }
-    .home-goal-progress i:nth-child(n+31) { animation-delay:135ms; }
+    .bar, .home-goal-progress { transform-origin:bottom; animation:rise-bar .36s ease-out backwards; }
     .project-summary progress, .goal-row progress, .budget-row progress {
       transform-origin:left; animation:fill-track .45s ease-out backwards;
     }
     .workspace :is(button,.menu-row,.project-summary,.goal-row,.home-goal,.segments a,.dock a) {
-      transition:scale .16s ease, opacity .16s ease, color .16s ease, border-color .2s ease;
+      transition:scale .09s ease-out, opacity .09s ease-out, color .12s ease, border-color .12s ease;
+    }
+    .workspace[data-theme="glass"] :is(button,.inline-link,.text-button,.shortcut-icon) {
+      transition-property:scale,opacity,color,border-color,box-shadow;
+      transition-duration:.1s;
     }
     .workspace :is(button:enabled,.menu-row,.project-summary,.goal-row,.home-goal,.segments a,.dock a):active {
       scale:.98;
     }
     .workspace :is(.icon-btn,.home-shortcuts button,.dock a,.create-button):active { scale:.9; }
-    .workspace .entry-feedback:active { scale:1; }
+    .workspace .entry-feedback:active, .workspace .numpad-keys button:enabled:active { scale:1; }
+    .workspace button:enabled:active { transition-duration:0s; }
     .select-trigger > svg { transition:rotate .19s ease; }
     .select-trigger[aria-expanded="true"] > svg { rotate:180deg; }
     .workspace :is(input,textarea):not([type="checkbox"]) { transition:box-shadow .16s ease,border-color .16s ease; }
@@ -487,7 +492,7 @@
     .cash-slice .slice-dot { transition:scale .2s ease; }
     .cash-slice[aria-pressed="true"] .slice-dot { scale:1.35; }
     @media (min-width:681px) {
-      .workspace dialog:not(.saved-screen) { animation:reveal-content .22s ease-out; }
+      .workspace dialog:not(.saved-screen) { animation:reveal-content .15s ease-out; }
     }
   }
   @media (prefers-reduced-motion:reduce) {

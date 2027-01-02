@@ -40,8 +40,18 @@ export function reportRange(preset: Exclude<ReportPreset, "Custom">, anchor: str
   return { from: shiftDay(target.from, atMonthEnd ? last : Math.min(day, last)), to: anchor };
 }
 
+// Reuse the small set of formats shared by every row in a list.
+const dates = new Map<string, Intl.DateTimeFormat>();
+const numbers = new Map<number, Intl.NumberFormat>();
+
 export function niceDay(day: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(day + "T12:00:00Z"));
+  const key = JSON.stringify(options);
+  let formatter = dates.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });
+    dates.set(key, formatter);
+  }
+  return formatter.format(new Date(day + "T12:00:00Z"));
 }
 
 export function dueLabel(day: string | null, today: string) {
@@ -54,7 +64,12 @@ export function dueLabel(day: string | null, today: string) {
 export function cash(value: number | string, currency = "ZMW", masked = false, digits = 2) {
   if (masked) return "••••••";
   const number = Number(value);
-  const formatted = new Intl.NumberFormat("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(number));
+  let formatter = numbers.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    numbers.set(digits, formatter);
+  }
+  const formatted = formatter.format(Math.abs(number));
   return (number < 0 ? "−" : "") + (currency === "ZMW" ? "K " : currency + " ") + formatted;
 }
 

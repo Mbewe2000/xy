@@ -10,6 +10,7 @@ import { usePlaceParam } from "@/lib/navigation";
 import { cash, human, niceDay } from "@/lib/format";
 import type { ImportBatch, Profile, Receipt } from "@/lib/types";
 import { AccountField, accountChoices, type QuickKind, useAccounts } from "./forms";
+import { useFeedback } from "./success-feedback";
 import { ThemePreference } from "./theme-preference";
 import { DetailedReports } from "./reports";
 import { FinanceSettings, financeSections } from "./money";
@@ -67,6 +68,7 @@ export function AccountSettings({profile, today, section, detail, open, onSignOu
   const tab = section ?? legacy;
   const refresh = useRefresh();
   const [saved, setSaved] = useState(false);
+  const { glass } = useFeedback();
   const finance = financeSections.find(item => item.key === tab);
   const title = tab === "reports" ? "Detailed reports" : tab === "api" ? "API tools" : preferences.find(item => item.key === tab)?.title;
   if (finance) return <FinanceSettings section={finance} detail={detail} profile={profile} today={today} open={open}/>;
@@ -76,7 +78,7 @@ export function AccountSettings({profile, today, section, detail, open, onSignOu
     {tab === "profile" && <ThemePreference profile={profile}/>}
     {tab==="profile"&&<Card title="Profile & display">
       <p className="form-intro muted">{profile.username} · {profile.email}</p>
-      <Form submit="Save preferences" onSuccess={()=>setSaved(true)} run={async(data)=>{
+      <Form submit="Save preferences" confirmation="Preferences saved" onSuccess={()=>setSaved(!glass)} run={async(data)=>{
         await write(API+"me/",{first_name:str(data,"first_name"),last_name:str(data,"last_name"),timezone:str(data,"timezone"),
           currency:str(data,"currency"),week_start:Number(str(data,"week_start")),cycle_start:Number(str(data,"cycle_start")),
           privacy_mode:data.has("privacy_mode"),reminders_enabled:data.has("reminders_enabled")},{method:"PATCH"});
@@ -135,7 +137,7 @@ function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
         <div className="toolbar wrap">{!item.verified&&<Action done="Sent" run={async()=>{await write(AUTH+"account/email",{email:item.email},{method:"PUT"});}}>Resend</Action>}
           {item.verified&&!item.primary&&<Action run={async()=>{await write(AUTH+"account/email",{email:item.email},{method:"PATCH"});await refresh();}}>Make primary</Action>}
           {!item.primary&&<Action run={async()=>{await write(AUTH+"account/email",{email:item.email},{method:"DELETE"});await refresh();}}>Remove</Action>}</div></div>)}
-      <Form submit="Add email" run={async(data)=>{await write(AUTH+"account/email",{email:str(data,"email")});await refresh();}}><Field label="New email" wide><input name="email" type="email" required/></Field></Form>
+      <Form confirmation="Email added" submit="Add email" run={async(data)=>{await write(AUTH+"account/email",{email:str(data,"email")});await refresh();}}><Field label="New email" wide><input name="email" type="email" required/></Field></Form>
     </Card><Card title="Two-factor authentication">
       <ErrorNote error={mfa.error}/><p className="form-intro muted">{authenticator?"Your authenticator app is enabled.":"Add an authenticator app to protect your account."}</p>
       {authenticator?<><div className="toolbar wrap"><Action run={async()=>{const result=await read<Envelope<Authenticator>>(AUTH+"account/authenticators/recovery-codes");setCodes(result.data.codes??[]);}}>View recovery codes</Action>
@@ -146,7 +148,7 @@ function Security({onSignOut}:{onSignOut:()=>Promise<void>}) {
       {codes.length>0&&<ul className="recovery-codes">{codes.map((code)=><li key={code}><code>{code}</code></li>)}</ul>}
     </Card></div>
     {setup&&<Modal title="Set up authenticator" onClose={()=>setSetup(null)}><p className="form-intro muted">Enter this key in your authenticator, then verify the current six-digit code.</p><code className="secret-code">{setup.secret}</code>
-      <Form submit="Enable authenticator" run={async(data)=>{await write(AUTH+"account/authenticators/totp",{code:str(data,"code")});await refresh();}} onSuccess={()=>setSetup(null)}>
+      <Form confirmation="Authenticator enabled" submit="Enable authenticator" run={async(data)=>{await write(AUTH+"account/authenticators/totp",{code:str(data,"code")});await refresh();}} onSuccess={()=>setSetup(null)}>
         <Field label="Verification code" wide><input name="code" inputMode="numeric" autoComplete="one-time-code" required/></Field>
       </Form></Modal>}
   </>;
@@ -202,7 +204,7 @@ function DataTools({profile,today,onSignOut}:{profile:Profile;today:string;onSig
       onClose={()=>setRemoveBatch(undefined)} run={async()=>{await write(API+"money/imports/"+removeBatch.id+"/",undefined,{method:"DELETE"});await refresh();}}/>}
     {preview&&<Modal title="Review import" onClose={()=>setPreview(null)} wide>
       {preview.data.errors.map((item)=><p key={item.row} className="notice error">Row {item.row} · {item.error}</p>)}
-      <Form submit="Post selected rows" run={async(data)=>{
+      <Form confirmation="Transactions imported" submit="Post selected rows" run={async(data)=>{
         const rows=data.getAll("rows").map(Number);
         if(!rows.length)throw new Error("Select at least one valid row.");
         await write(API+"money/imports/"+preview.id+"/commit/",{rows,include_duplicates:data.has("duplicates")});await refresh();

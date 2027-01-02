@@ -3,6 +3,7 @@ import {
   ArrowDownRight, ArrowLeftRight, ArrowUpRight, Ellipsis, Folder,
   Landmark, Loan, Receipt, SavingsGoal, Wallet,
 } from "./icons";
+import { useFeedback } from "./success-feedback";
 import { Modal } from "./ui";
 
 export type QuickAction = QuickKind | "more";
@@ -35,14 +36,14 @@ export function HomeShortcuts({ onSelect }: ActionProps) {
   </div>;
 }
 
-export function QuickActionSheet({ action, today, onSelect, onClose, onSaved }: ActionProps & {
+export function QuickActionSheet({ action, today, onSelect, onClose }: ActionProps & {
   action: QuickAction;
   today: string;
   onClose: () => void;
-  onSaved: () => void;
 }) {
+  const { notify, glass } = useFeedback();
   if (action !== "more") {
-    return <QuickForm kind={action} today={today} onClose={onClose} onSaved={onSaved}/>;
+    return <QuickForm kind={action} today={today} onClose={onClose} onSaved={() => { onClose(); if (!glass) notify("Saved to Daybook"); }}/>;
   }
 
   return <Modal title="More" onClose={onClose}>

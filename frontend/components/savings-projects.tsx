@@ -77,7 +77,7 @@ function SavingsProject({ id, profile, today }: { id: string; profile: Profile; 
       </Card></div>
       {action==="add" && <ItemForm goal={id} onClose={()=>setAction(null)}/>}
       {action==="edit" && <Modal title="Edit savings project" onClose={()=>setAction(null)}>
-        <Form run={async(data)=>{await write(API+goalsPath+id+"/",{name:str(data,"name"),emoji:str(data,"emoji"),due:nullable(data,"due")},{method:"PATCH"});refresh();}} onSuccess={()=>setAction(null)}>
+        <Form confirmation="Project saved" run={async(data)=>{await write(API+goalsPath+id+"/",{name:str(data,"name"),emoji:str(data,"emoji"),due:nullable(data,"due")},{method:"PATCH"});refresh();}} onSuccess={()=>setAction(null)}>
           <Field label="Project name" wide><input name="name" defaultValue={current.name} required maxLength={120}/></Field>
           <GoalEmojiPicker value={current.emoji}/>
           <DateField name="due" label="Target date" defaultValue={current.due ?? undefined} required={false}/>
@@ -102,7 +102,7 @@ function SavingsProject({ id, profile, today }: { id: string; profile: Profile; 
 function ItemForm({goal,item,onClose}:{goal:string;item?:PurchaseItem;onClose:()=>void}) {
   const refresh = useRefresh();
   return <Modal title={item ? "Edit item" : "Add an item"} onClose={onClose}>
-    <Form run={async(data)=>{
+    <Form confirmation="Item saved" run={async(data)=>{
       const payload = { name:str(data,"name"), price:str(data,"amount") };
       await write(API+itemsPath+(item?item.id+"/":""),item?payload:{...payload,goal},{ method:item?"PATCH":"POST" });
       refresh();
@@ -121,7 +121,9 @@ function PurchaseForm({item,profile,today,onClose}:{item:PurchaseItem;profile:Pr
   return <Modal title={"Record purchase · "+item.name} onClose={onClose}>
     <label className="check-field"><input type="checkbox" role="switch" checked={existing} onChange={event=>setExisting(event.target.checked)}/>Link an existing expense</label>
     <ErrorNote error={expenses.error ?? accounts.error}/>
-    <Form submit={existing?"Link expense":"Record purchase"} run={async(data,key)=>{
+    <Form confirmation="Purchase recorded"
+      receipt={{detail:["Item",item.name], link:existing ? { entries:expenses.data?.results, accounts:accounts.data?.results } : undefined}}
+      submit={existing?"Link expense":"Record purchase"} run={async(data,key)=>{
       const payload = existing ? { entry:str(data,"entry") } : {
         account:str(data,"account"),date:str(data,"date"),amount:str(data,"amount"),
       };
@@ -148,7 +150,7 @@ function Funding({goal,profile,onClose}:{goal:Goal;profile:Profile;onClose:()=>v
   const refresh = useRefresh();
   const accountName = (id:string) => accounts.data?.results.find(account=>account.id===id)?.name ?? "Account";
   return <Modal title={"Funds for "+goal.name} onClose={onClose}>
-    <Form submit="Set aside" run={async(data,key)=>{await write(API+"money/allocations/",{goal:goal.id,account:str(data,"account"),amount:str(data,"amount")},{key});refresh();}}>
+    <Form confirmation="Savings recorded" receipt={{detail:["Goal",goal.name]}} submit="Set aside" run={async(data,key)=>{await write(API+"money/allocations/",{goal:goal.id,account:str(data,"account"),amount:str(data,"amount")},{key});refresh();}}>
       <AccountField accounts={accountChoices(accounts.data?.results)}/><Amount/>
     </Form><ErrorNote error={allocations.error}/>
     <h3 className="subheading">Funding history</h3>

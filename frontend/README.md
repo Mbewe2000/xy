@@ -8,6 +8,18 @@ From `frontend`, install dependencies with `npm ci` and run `npm run dev -- --ho
 
 The local `planner_test` account has seeded records in PostgreSQL. Run `python manage.py seed_test_user` from `backend` with `PLANNER_TEST_USER_PASSWORD` set to create this account on a fresh local database. The command preserves later edits. Django's console email backend prints verification and password reset links during local development.
 
+## Optimized phone preview
+
+For testing on a phone, use the compiled frontend on port 3000. Keep Django running on port 8000. With port 3000 free, run these PowerShell commands from `frontend`.
+
+```powershell
+$env:PLANNER_BUILD_DIR = ".next-verify"
+npm.cmd run build
+npm.cmd run start -- --hostname 0.0.0.0 --port 3000
+```
+
+Open the configured LAN address on the phone. This preview uses the files from the last build. For live editing, stop the preview, open a fresh terminal in `frontend`, and run `npm.cmd run dev`.
+
 ## Connected views
 
 The dock switches between Analytics, Home and Settings. Use `AppLink` from `components/navigation.tsx` and `navigate` from `lib/navigation.ts` to preserve each tab’s section, filters and scroll position. Home shortcuts and their sheets share `components/quick-actions.tsx`. Income, Expense and Transfer use the numeric keypad in `components/numpad.tsx`. Sheets fit their visible fields and scroll when the content exceeds the available height.

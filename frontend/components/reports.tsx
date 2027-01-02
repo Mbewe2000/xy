@@ -286,7 +286,7 @@ function ReviewPriorities({date,selected}:{date:string;selected:string[]}) {
   const tasks=useApi<Page<Task>>(API+"tasks/");
   const refresh=useRefresh();
   const [ids,setIds]=useState(selected);
-  return <Form submit="Save next week’s priorities" run={async()=>{await write(API+"priorities/",{date,period:"weekly",tasks:ids},{method:"PUT"});await refresh();}}>
+  return <Form confirmation="Priorities saved" submit="Save next week’s priorities" run={async()=>{await write(API+"priorities/",{date,period:"weekly",tasks:ids},{method:"PUT"});await refresh();}}>
     {(tasks.data?.results??[]).filter((task)=>!task.completed_at).slice(0,20).map((task)=><label key={task.id} className="check-field"><input type="checkbox" role="switch" checked={ids.includes(task.id)} disabled={ids.length>=3&&!ids.includes(task.id)}
       onChange={(event)=>setIds(event.target.checked?[...ids,task.id]:ids.filter((id)=>id!==task.id))}/>{task.title}</label>)}
   </Form>;

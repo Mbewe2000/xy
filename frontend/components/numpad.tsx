@@ -24,7 +24,7 @@ export function Numpad({ value, onChange, currency, note, children }: {
   useEffect(() => { enter.current = update; });
   useEffect(() => {
     function type(event: KeyboardEvent) {
-      if (document.querySelector('dialog.saved-screen, .select-trigger[aria-expanded="true"]')) return;
+      if (document.querySelector('dialog.saved-screen, dialog > .save-wave, .select-trigger[aria-expanded="true"]')) return;
       if (event.ctrlKey || event.metaKey || event.altKey || (event.target as Element).closest?.("input,textarea,[role=combobox]")) return;
       const key = typed[event.key] ?? event.key;
       if (!keys.includes(key)) return;

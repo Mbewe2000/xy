@@ -10,7 +10,8 @@ import type { Account, Allocation, Budget, Entry, Forecast, Goal, Loan, Occurren
 import { AccountField, accountChoices, Amount, budgetFields, BudgetOptions, categoryChoices, DateField, FREQUENCIES, opts, type QuickKind, useAccounts, useCategories } from "./forms";
 import { CreateButton, MenuRow, MonthPicker, ScreenHeader, SegmentedControl } from "./mobile";
 import { SpendingBreakdown } from "./spending-breakdown";
-import { PaymentRow } from "./payment-row";
+import { useHomeAccount } from "./home-account";
+import { PaymentRow, usePaymentSheet } from "./payment-row";
 import { MoneyIcon } from "./money-icon";
 import { GoalEmoji, GoalEmojiPicker } from "./goal-emoji";
 import { ProviderLogo } from "./provider-logo";
@@ -78,6 +79,7 @@ function Accounts({ profile, today, open }: Props) {
 }
 
 function AccountDetails({ selected, profile, today, onRemoved }: Pick<Props, "profile" | "today"> & { selected: Account; onRemoved: () => void }) {
+  const { account: home, select } = useHomeAccount();
   const [reconcile, setReconcile] = useState(false);
   const [close, setClose] = useState(false);
   const [rename, setRename] = useState(false);
@@ -97,6 +99,9 @@ function AccountDetails({ selected, profile, today, onRemoved }: Pick<Props, "pr
         <h3 className="spend-heading">Safe to spend today</h3>
         <SpendingBreakdown safe={spend.data} account={selected} profile={profile}/>
       </>)}
+      {!selected.closed_on && (selected.id === home?.id
+        ? <p className="spend-note">Shown on Home</p>
+        : <button type="button" className="button" onClick={() => select(selected.id)}>Show on Home</button>)}
       <MenuRow label="Account history" href={"/reports/transactions?account=" + selected.id}/>
       <div className="toolbar account-actions"><button className="button secondary" onClick={() => setRename(true)}>Rename</button>
         {!selected.closed_on && <><button className="button secondary" onClick={() => setReconcile(true)}>Reconcile</button><button className="button secondary" onClick={() => setClose(true)}>Close account</button></>}
@@ -108,7 +113,7 @@ function AccountDetails({ selected, profile, today, onRemoved }: Pick<Props, "pr
         : <Empty text="No scheduled cash movements in this range." />}
     </Card>}</div>
     {reconcile && selected && <Reconcile account={selected} today={today} profile={profile} onClose={() => setReconcile(false)} />}
-    {rename && selected && <Modal title="Rename account" onClose={() => setRename(false)}><Form run={async (data) => {
+    {rename && selected && <Modal title="Rename account" onClose={() => setRename(false)}><Form confirmation="Account renamed" run={async (data) => {
       await write(API + route, { name: str(data,"name") }, { method:"PATCH" }); await refresh();
     }} onSuccess={() => setRename(false)}><Field label="Name" wide><input name="name" defaultValue={selected.name} required /></Field></Form></Modal>}
     {close && selected && <Modal title={"Close " + selected.name + "?"} onClose={() => setClose(false)}>
@@ -130,7 +135,7 @@ function Reconcile({ account, today, profile, onClose }: { account: Account; tod
     }}><DateField defaultValue={today} /><Amount name="actual" label="Statement balance" signed /></Form> :
     <><div className="detail-line"><span>Tracked balance</span><strong>{format(profile, preview.expected)}</strong></div>
       <div className="detail-line"><span>Adjustment</span><strong>{format(profile, preview.difference)}</strong></div>
-      <Form submit="Post adjustment" run={async (data,key) => {
+      <Form confirmation="Adjustment posted" receipt={{account:account.name, amount:preview.difference}} submit="Post adjustment" run={async (data,key) => {
         await write(API + "money/accounts/" + account.id + "/reconcile/", {date:preview.date, actual:preview.actual, expected:preview.expected, reason:str(data,"reason")}, {key});
         await refresh();
       }} onSuccess={onClose}><Field label="Reason" wide><input name="reason" required /></Field></Form>
@@ -216,6 +221,8 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
   const [mode, setMode] = useState<"edit" | "refund" | "replace" | "unlink" | null>(null);
   const refresh = useRefresh();
   const entry = detail.data;
+  const accounts = useAccounts();
+  const account = accounts.data?.results.find(row => row.id === entry?.account)?.name;
   return <Modal title={entry?.payee || "Transaction details"} onClose={onClose}>
     <ErrorNote error={detail.error} />{detail.isPending ? <Skeleton /> : entry && <>
       <div className="detail-line"><span><MoneyIcon name={entry.payee} kind={entry.kind} category={categories.data?.results.find(row=>row.id===entry.category)?.name}/> {niceDay(entry.date)} · {human(entry.kind)}</span><strong data-flow={transactionTone(entry)}>{format(profile, entry.amount)}</strong></div>
@@ -227,11 +234,12 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
         <button className="button secondary" onClick={() => setMode("unlink")}>Unlink payment</button>
         <RemoveRecord path={"money/transactions/"+id+"/"} label="Delete transaction" description="The amount will be reversed. A record of the reversal stays in your transaction history." onRemoved={onClose}/>
       </>}</div>
-      {mode === "edit" && <Form run={async (data)=>{await write(path, {payee:str(data,"payee"), ...(entry.kind === "income" ? {} : {category:nullable(data,"category")})},{method:"PATCH"});await refresh();}} onSuccess={() => setMode(null)}>
+      {mode === "edit" && <Form confirmation="Transaction updated" receipt={{account, amount:entry.amount}} run={async (data)=>{await write(path, {payee:str(data,"payee"), ...(entry.kind === "income" ? {} : {category:nullable(data,"category")})},{method:"PATCH"});await refresh();}} onSuccess={() => setMode(null)}>
         <Field label={entry.kind === "income" ? "Income source" : "Paid to (optional)"}><input name="payee" defaultValue={entry.payee}/></Field>
         {entry.kind !== "income" && <Field label="Category"><Select name="category" defaultValue={entry.category ?? ""} options={categoryChoices(categories.data?.results)} placeholder="No category" /></Field>}
         </Form>}
-      {(mode === "refund" || mode === "replace") && <Form submit={mode === "refund" ? "Post refund" : "Replace transaction"} run={async (data,key)=>{
+      {(mode === "refund" || mode === "replace") && <Form confirmation={mode === "refund" ? "Refund posted" : "Transaction corrected"}
+        receipt={{account, detail:entry.payee ? [entry.kind === "income" ? "Source" : "Merchant",entry.payee] : undefined}} submit={mode === "refund" ? "Post refund" : "Replace transaction"} run={async (data,key)=>{
         const body = { kind:mode === "refund" ? "refund" : entry.kind, account:entry.account, amount:str(data,"amount"), date:str(data,"date"), payee:entry.payee,
           ...(mode === "refund" ? {refund_of:id} : entry.category ? {category:entry.category} : {}) };
         await write(mode === "refund" ? API+"money/transactions/" : path+"replace/",body,{key}); await refresh();
@@ -242,7 +250,7 @@ function TransactionDetail({ id, profile, today, onClose }: { id: string; profil
       <ErrorNote error={fileList.error}/>
       {fileList.data?.results.map(receipt=><div className="detail-line" key={receipt.id}><span>{receipt.filename}</span>
         <RemoveRecord path={"money/receipts/"+receipt.id+"/"} label="Delete receipt"/></div>)}
-      <Form submit="Upload receipt" run={async (data)=>{data.set("entry",id);await write(API+"money/receipts/",data);await refresh();}}>
+      <Form confirmation="Receipt uploaded" receipt={{account, amount:entry.amount}} submit="Upload receipt" run={async (data)=>{data.set("entry",id);await write(API+"money/receipts/",data);await refresh();}}>
         <Field label="PDF, PNG or JPEG" wide><input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required /></Field></Form>
     </>}
   </Modal>;
@@ -253,6 +261,7 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [page, setPage] = useState(1);
   const focus = usePlaceParam("focus");
+  const { showPayment, paymentSheet } = usePaymentSheet(today);
   const [occurrence, setOccurrence] = useState<Occurrence | null>(null);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const range = tab === "By month" ? monthRange(month) : { from: today, to: shiftDay(today, 35), arrears: "true" };
@@ -268,14 +277,14 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
       <MonthPicker value={month} onChange={value => { setMonth(value); setPage(1); }}/>
     </div>}
     <h2 className="list-title">{tab === "Payments" ? "Overdue & next 35 days" : tab === "By month" ? "Payment schedule" : "Recurring schedules"}</h2>
-    <Card key={tab} className="compact-list">
+    <Card key={tab} className="compact-list bill-list">
       <ErrorNote error={payments.error ?? schedules.error ?? accounts.error}/>
       {tab !== "Schedules" ? payments.isPending ? <Skeleton shape="list"/> : payments.data?.results.length ? payments.data.results.map(item => {
         const paid = item.payment_status === "paid" || (item.status === "open" && Number(item.remaining) === 0);
         const status = paid ? "paid" : item.status !== "open" ? item.status : undefined;
         const amount = status ? item.amount : item.remaining;
         const accountId = paid ? item.last_payment_account ?? item.account : item.account;
-        return <PaymentRow key={item.id + ":" + item.remaining} profile={profile} today={today}
+        return <PaymentRow showPayment={showPayment} key={item.id + ":" + item.remaining} profile={profile} today={today}
           item={{ id:item.id, type:"occurrence", label:item.name, account_id:accountId,
             due:item.due, amount:(item.kind === "income" ? "" : "-") + amount }}
           account={accountId ? byId.get(accountId) : undefined} kind={item.kind} status={status}
@@ -289,8 +298,9 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
           </button>) : <Empty text="No schedules yet."/>}
       <Pager<Occurrence | Schedule> data={tab === "Schedules" ? schedules.data : payments.data} page={page} setPage={setPage}/>
     </Card>
+    {paymentSheet}
     {occurrence && <Modal title={occurrence.name} onClose={()=>setOccurrence(null)}>
-      <Form run={async(data)=>{await write(API+"money/occurrences/"+occurrence.id+"/",{date:str(data,"date"),amount:str(data,"amount"),status:str(data,"status"),account:nullable(data,"account")},{method:"PATCH"});await refresh();}} onSuccess={()=>setOccurrence(null)}>
+      <Form confirmation="Payment updated" receipt={{detail:["Payment", occurrence.name]}} run={async(data)=>{await write(API+"money/occurrences/"+occurrence.id+"/",{date:str(data,"date"),amount:str(data,"amount"),status:str(data,"status"),account:nullable(data,"account")},{method:"PATCH"});await refresh();}} onSuccess={()=>setOccurrence(null)}>
         <DateField defaultValue={occurrence.due}/><Amount defaultValue={occurrence.amount}/><AccountField accounts={accountChoices(accounts.data?.results)} value={occurrence.account??""} required={false}/>
         <Field label="Status"><Select name="status" options={opts(["open","skipped","cancelled"])} defaultValue={occurrence.status}/></Field>
       </Form>
@@ -303,7 +313,7 @@ function Bills({ profile, today }: Pick<Props,"profile"|"today">) {
           <small>{nameFor(accounts.data?.results ?? [], schedule.account)}</small></span>
         {schedule.monthly_cost && <strong>{format(profile,schedule.monthly_cost)} / mo</strong>}
       </div>
-      <Form className="editor-form" submit="Save future payments" run={async(data)=>{
+      <Form confirmation="Schedule saved" receipt={{detail:["Schedule", schedule.name],account:schedule.account ? byId.get(schedule.account)?.name : undefined}} className="editor-form" submit="Save future payments" run={async(data)=>{
         const {name,kind,biller_category,account,category,interval,estimate,reminder_days,review_days} = schedule;
         await write(API+"money/schedules/"+schedule.id+"/replace-future/",{name,kind,biller_category,account,category,interval,estimate,reminder_days,review_days,
           amount:str(data,"amount"),starts_on:str(data,"date"),frequency:str(data,"frequency"),ends_on:nullable(data,"ends_on")});
@@ -339,6 +349,7 @@ function Loans({profile, today}: Pick<Props,"profile"|"today">) {
   const [page, setPage] = useState(1);
   const accounts = useAccounts();
   const byId = new Map(accounts.data?.results.map(account => [account.id, account]));
+  const { showPayment, paymentSheet } = usePaymentSheet(today);
   const [history, setHistory] = useState<Loan | null>(null);
   const focus = usePlaceParam("focus");
   const rows = useApi<Page<Loan>>(url("money/loans/", {page:String(page)}));
@@ -357,7 +368,7 @@ function Loans({profile, today}: Pick<Props,"profile"|"today">) {
       {rows.isPending ? <Skeleton shape="list"/> : rows.data?.results.length ? rows.data.results.map(loan => {
         const incoming = loan.direction === "owed_to_me";
         const settled = loan.status === "settled" || Number(loan.remaining) === 0;
-        return <PaymentRow key={loan.id + ":" + loan.remaining} profile={profile} today={today}
+        return <PaymentRow showPayment={showPayment} key={loan.id + ":" + loan.remaining} profile={profile} today={today}
           item={{ id:loan.id, type:"loan", label:loan.counterparty, account_id:loan.account, due:loan.due,
             amount:(incoming ? "" : "-") + (settled ? loan.principal : loan.remaining) }}
           account={byId.get(loan.account)} status={settled ? "paid" : undefined}
@@ -365,6 +376,7 @@ function Loans({profile, today}: Pick<Props,"profile"|"today">) {
       }) : <Empty text="No loans recorded."/>}
       <Pager data={rows.data} page={page} setPage={setPage}/>
     </Card>
+    {paymentSheet}
     {history && <LoanHistory loan={history} profile={profile} today={today} onClose={() => setHistory(null)}/>}
   </>;
 }
@@ -392,7 +404,7 @@ export function BudgetLimits({ profile, open, today }: Props) {
     </Card>
     {editing && <Modal title={names.get(editing.category) ?? "Budget"} onClose={() => setEditing(null)}>
       <div className="detail-line"><span>Remaining</span><strong>{format(profile,editing.summary.remaining)}</strong></div>
-      <Form submit="Save budget" run={async data => {
+      <Form confirmation="Budget saved" submit="Save budget" run={async data => {
         await write(API + "money/budgets/" + editing.id + "/", budgetFields(data), {method:"PATCH"});
         await refresh();
       }} onSuccess={() => setEditing(null)}>
@@ -449,7 +461,7 @@ function Goals({ profile, open }: Props) {
     {chosen&&<Modal title={chosen.name} onClose={()=>select(null)}>
       <details className="edit-savings">
         <summary>Edit goal</summary>
-        <Form submit="Save goal" run={async data => {
+        <Form confirmation="Goal saved" submit="Save goal" run={async data => {
           await write(API + "money/goals/" + chosen.id + "/", {
             name:str(data,"name"), target:str(data,"amount"), due:nullable(data,"date"),
             emoji:data.has("emoji") ? str(data,"emoji") : chosen.emoji,
@@ -462,7 +474,7 @@ function Goals({ profile, open }: Props) {
           <DateField label="Due date" defaultValue={chosen.due ?? undefined} required={false}/>
         </Form>
       </details>
-      <Form submit="Add allocation" run={async(data,key)=>{
+      <Form confirmation="Savings recorded" receipt={{detail:["Goal",chosen.name]}} submit="Add allocation" run={async(data,key)=>{
         await write(API+"money/allocations/",{goal:chosen.id,account:str(data,"account"),amount:str(data,"amount"),
           ...(str(data,"destination")?{destination:str(data,"destination")}:{})},{key});await refresh();
       }}><Amount/><AccountField accounts={accountChoices(accounts.data?.results)}/><AccountField accounts={accountChoices(accounts.data?.results)} name="destination" label="Transfer to (optional)" required={false} value=""/></Form>

@@ -1,5 +1,7 @@
 // Displace the backdrop only. Text, icons and hit targets stay in normal layout.
-const surfaces = "[data-glass]";
+// Only floating controls move over other content. List panels sit directly
+// over the page gradient and can share its lighting without a pixel filter.
+const surfaces = ".dock[data-glass],.select-popup[data-glass]";
 const maxMapPixels = 48 * 1024;
 const maxIdleLenses = 16;
 const namespace = "http://www.w3.org/2000/svg";

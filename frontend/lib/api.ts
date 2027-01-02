@@ -32,6 +32,12 @@ async function decode<T>(response: Response): Promise<T> {
 }
 
 export async function read<T>(path: string, signal?: AbortSignal) {
+  if (signal) {
+    // Let subscriptions settle before starting a GET that a rapid remount
+    // or tab change has already cancelled. Writes always start immediately.
+    await Promise.resolve();
+    signal.throwIfAborted();
+  }
   return decode<T>(await fetch(path, { cache: "no-store", signal }));
 }
 
@@ -45,6 +51,11 @@ function getCsrfToken() {
     throw error;
   });
   return csrfToken;
+}
+
+// Start the same token request used by write while the user is filling a form.
+export function prepareWrite() {
+  if (!csrfToken) void getCsrfToken().catch(() => { /* A submit will retry. */ });
 }
 
 export async function write<T = unknown>(path: string, values?: Record<string, unknown> | FormData, options: WriteOptions = {}) {
@@ -71,9 +82,9 @@ export function useApi<T>(url: string | null, refetchInterval?: number) {
   });
 }
 
-export function useCollection<T, Extra extends object = object>(path: string | null) {
+export function useCollection<T, Extra extends object = object>(path: string | null, refetchInterval?: number) {
   return useQuery({
-    queryKey: ["planner", path, "collection"], enabled: !!path,
+    queryKey: ["planner", path, "collection"], enabled: !!path, refetchInterval,
     queryFn: async ({ signal }) => {
       const first = await read<Page<T> & Extra>(path!, signal);
       const results = [...first.results];
@@ -90,9 +101,23 @@ export function useCollection<T, Extra extends object = object>(path: string | n
   });
 }
 
-export function useRefresh() {
+// An entry affects balances and reports, but cannot change profile or task data.
+// Transfers and settlements can also change loans, goals and scheduled payments.
+function affectedByEntry(path: unknown, settlement: boolean) {
+  if (typeof path !== "string" || !path.startsWith(API)) return false;
+  const [section, resource] = path.slice(API.length).split("/");
+  if (section !== "money") return ["today", "calendar", "reports", "reviews", "search"].includes(section);
+  return settlement || ["accounts", "transactions", "safe-to-spend", "payment-matches", "presets", "budgets"].includes(resource);
+}
+
+export function useRefresh(scope: "all" | "entry" | "settlement" = "all") {
   const client = useQueryClient();
-  return () => { void client.invalidateQueries({ queryKey: ["planner"] }); };
+  return () => {
+    void client.invalidateQueries({
+      queryKey: ["planner"],
+      predicate: scope === "all" ? undefined : query => affectedByEntry(query.queryKey[1], scope === "settlement"),
+    });
+  };
 }
 
 export function url(path: string, params: Record<string, string | null | undefined> = {}) {

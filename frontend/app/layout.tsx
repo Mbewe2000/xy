@@ -5,6 +5,7 @@ import "./styles.css";
 import "./mobile.css";
 import "./glass.css";
 import "./card-designs.css";
+import "./success-wave.css";
 
 export const metadata: Metadata = {
   title: "Daybook — Personal planner",
